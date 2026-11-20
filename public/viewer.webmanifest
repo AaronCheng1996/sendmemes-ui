@@ -1,0 +1,11 @@
+{
+  "name": "sendmemes viewer",
+  "short_name": "Memes",
+  "start_url": "/m/",
+  "scope": "/m/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0b10",
+  "theme_color": "#0b0b10",
+  "icons": [{ "src": "/viewer-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
