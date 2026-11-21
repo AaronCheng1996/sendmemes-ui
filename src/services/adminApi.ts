@@ -250,6 +250,31 @@ export async function putIngestKey(key: string) {
   })) as { configured: boolean }
 }
 
+export type ViewerKeyStatus = {
+  /** A key is in force, stored or from VIEWER_API_KEY. */
+  configured: boolean
+  /** The key is stored (rotatable here); false with configured = env only. */
+  stored: boolean
+}
+
+/** Whether the phone viewer has a key, and where it comes from. Never the key. */
+export async function getViewerKeyStatus() {
+  return (await adminFetch('/v1/admin/viewer-key')) as ViewerKeyStatus
+}
+
+/** Generate and store a new viewer key. The response is the only time the key
+ *  is sent to the dashboard; every phone paired with the old one must re-pair. */
+export async function rotateViewerKey() {
+  return (await adminFetch('/v1/admin/viewer-key/rotate', { method: 'POST' })) as ViewerKeyStatus & {
+    key: string
+  }
+}
+
+/** Drop the stored viewer key, leaving VIEWER_API_KEY (if any) in force. */
+export async function clearViewerKey() {
+  return (await adminFetch('/v1/admin/viewer-key', { method: 'DELETE' })) as ViewerKeyStatus
+}
+
 export type TaskRunListParams = {
   offset?: number
   limit?: number
