@@ -14,7 +14,6 @@ import {
   triggerSyncNow,
 } from '../services/adminApi'
 import PlaceholderHint from '../components/PlaceholderHint.vue'
-import ViewerPairing from '../components/ViewerPairing.vue'
 
 const router = useRouter()
 const { pushToast } = useToast()
@@ -261,8 +260,6 @@ onMounted(() => {
       </button>
     </div>
   </section>
-
-  <ViewerPairing />
 
   <section class="panel settingsSection">
     <h3 class="subheading">Message defaults</h3>
