@@ -295,6 +295,52 @@ export type AlertSettings = {
   env_channel_id: string
 }
 
+/** GET /v1/admin/image-text/status — how far the OCR reader has got. Only live
+ *  pictures from a managed media source count; videos are never read. */
+export type ImageTextStatus = {
+  /** Pictures the reader can work on. */
+  images: number
+  /** Read, with or without anything found; corrected ones included. */
+  done: number
+  /** Read, and the reader found some text. */
+  with_text: number
+  /** Failed, and will be tried again. */
+  failed: number
+  /** Failed IMAGE_TEXT_MAX_ATTEMPTS times; left alone until a retry. */
+  given_up: number
+  /** Corrected by hand; the reader never overwrites these. */
+  edited: number
+  /** What the next passes will read: never tried, or failed with attempts left. */
+  pending: number
+  /** The reader's newest run (source image_text); absent before its first. */
+  last_run?: TaskRun | null
+}
+
+/** A picture without any text is 'done' with empty text, not pending. */
+export type ImageTextState = 'done' | 'failed'
+
+/** GET/PATCH /v1/admin/images/:id/text — what was read off one picture. */
+export type ImageText = {
+  image_id: number
+  status: ImageTextState
+  /** The words in reading order, one line per row of text. */
+  text: string
+  /** A Traditional Chinese copy of Simplified text, for search; empty when the
+   *  conversion changed nothing, and after a correction by hand. */
+  text_hant: string
+  /** The reader's model, or 'manual' for text typed on the dashboard. */
+  engine: string
+  attempts: number
+  error: string
+  edited: boolean
+  created_at: string
+  updated_at: string
+}
+
+/** 'failed' re-queues failed and given-up pictures; 'all' every picture not
+ *  corrected by hand. */
+export type ImageTextResetScope = 'failed' | 'all'
+
 /** done/failed/running come from a run that started today; upcoming is a fire
  *  time still to come before midnight. */
 export type TodayState = 'done' | 'failed' | 'running' | 'upcoming'

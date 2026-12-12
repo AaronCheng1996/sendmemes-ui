@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
+import { useConfirm } from '../composables/useConfirm'
 import { useConnection } from '../composables/useConnection'
 import { useJobs } from '../composables/useJobs'
 import { useToast } from '../composables/useToast'
 import {
   errorMessage,
   getAlertSettings,
+  getImageTextStatus,
   getIngestKeyStatus,
   getSyncSettings,
   isUnsupported,
@@ -15,17 +17,21 @@ import {
   putIngestKey,
   putMessageDefaults,
   putSyncSettings,
+  resetImageText,
   sendTestAlert,
   triggerSyncNow,
 } from '../services/adminApi'
 import PageHeader from '../components/PageHeader.vue'
 import PlaceholderHint from '../components/PlaceholderHint.vue'
+import RelTime from '../components/RelTime.vue'
 import StateBlock from '../components/StateBlock.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
-import type { AlertSettings } from '../types/admin'
+import type { AlertSettings, ImageTextResetScope, ImageTextStatus } from '../types/admin'
+import { formatInt, formatPercent, plural } from '../utils/format'
 import { isSnowflake } from '../utils/rules'
 
 const router = useRouter()
+const { confirm } = useConfirm()
 const { pushToast } = useToast()
 const { start: startJobs } = useJobs()
 const {
@@ -262,10 +268,146 @@ async function testAlert() {
   }
 }
 
+// ------------------------------------------------------------ image text --
+
+// The OCR reader is a separate service reporting over the ingest API, so all
+// this card can do is show how far it has got and put pictures back in its
+// queue. It reads in the background every few minutes; the card follows it.
+
+/** How often the card reloads itself while the tab is visible. */
+const IMAGE_TEXT_REFRESH_MS = 30_000
+/** Seconds a picture takes on one core, low and high (see the bot README). */
+const SECONDS_PER_PICTURE = [1.5, 3] as const
+
+const imageText = ref<ImageTextStatus | null>(null)
+const imageTextState = ref<'loading' | 'ready' | 'error' | 'unsupported'>('loading')
+const imageTextError = ref('')
+const imageTextBusy = ref(false)
+/** The outcome of the last action, shown under the buttons until the next one. */
+const imageTextResult = ref('')
+let imageTextSeq = 0
+let imageTextLoadedAt = 0
+let imageTextTimer: ReturnType<typeof setInterval> | null = null
+
+async function loadImageText() {
+  const mine = ++imageTextSeq
+  try {
+    const s = await getImageTextStatus()
+    if (mine !== imageTextSeq) return
+    imageText.value = s
+    imageTextState.value = 'ready'
+    imageTextLoadedAt = Date.now()
+  } catch (e) {
+    if (mine !== imageTextSeq) return
+    if (isUnsupported(e)) imageTextState.value = 'unsupported'
+    else if (!imageText.value) {
+      // A failed background refresh keeps the last good numbers on screen.
+      imageTextError.value = errorMessage(e)
+      imageTextState.value = 'error'
+    }
+  }
+}
+
+const lastRun = computed(() => imageText.value?.last_run ?? null)
+const retryable = computed(() => (imageText.value ? imageText.value.failed + imageText.value.given_up : 0))
+/** Rows a full reset drops: everything recorded except corrections. */
+const rereadable = computed(() => {
+  const s = imageText.value
+  return s ? Math.max(0, s.done - s.edited + s.failed + s.given_up) : 0
+})
+const readShare = computed(() => {
+  const s = imageText.value
+  return s && s.images > 0 ? Math.min(1, s.done / s.images) : 0
+})
+
+const imageTextBadge = computed(() => {
+  const s = imageText.value
+  if (!s) return null
+  if (lastRun.value?.status === 'running') return { label: 'reading', tone: 'badgeAccent badgeDot' }
+  if (s.images === 0) return { label: 'no pictures', tone: 'badgeMuted' }
+  if (s.pending > 0) return { label: `${formatInt(s.pending)} waiting`, tone: 'badgeInfo' }
+  return { label: 'all read', tone: 'badgeOk' }
+})
+
+const imageTextCounts = computed(() => {
+  const s = imageText.value
+  if (!s) return []
+  return [
+    { label: 'With text', value: s.with_text, hint: 'Read, and the reader found words in them', alert: false },
+    { label: 'Failed', value: s.failed, hint: 'Will be tried again on a later pass', alert: s.failed > 0 },
+    { label: 'Given up', value: s.given_up, hint: 'Failed three times; left alone until Retry failed', alert: s.given_up > 0 },
+    { label: 'Corrected', value: s.edited, hint: 'Typed in by hand on the Images page; never read over', alert: false },
+    { label: 'Waiting', value: s.pending, hint: 'Never read, or failed with attempts left', alert: false },
+  ]
+})
+
+function runTone(status: string) {
+  if (status === 'succeeded') return 'runOk'
+  if (status === 'failed') return 'runFailed'
+  return 'runRunning badgeDot'
+}
+
+/** "2–4 hours" for that many pictures, from the per-picture timing above. */
+function readingTime(pictures: number): string {
+  const [low, high] = SECONDS_PER_PICTURE.map((s) => s * pictures)
+  if (high < 120) return 'a minute or two'
+  if (high < 2 * 3600) return `${Math.max(1, Math.round(low / 60))}–${Math.round(high / 60)} minutes`
+  return `${Math.max(1, Math.round(low / 3600))}–${Math.round(high / 3600)} hours`
+}
+
+async function resetText(scope: ImageTextResetScope) {
+  if (scope === 'all') {
+    const edited = imageText.value?.edited ?? 0
+    const ok = await confirm({
+      title: 'Read every picture again?',
+      message:
+        `The reader drops the text of ${plural(rereadable.value, 'picture')} and reads them again from scratch. ` +
+        (edited ? `Text corrected by hand (${plural(edited, 'picture')}) is kept. ` : '') +
+        'Until a picture has been read again, a search will not find it. ' +
+        'Reading is slow — 1.5 to 3 seconds a picture on one core, hours for a large library — ' +
+        `so this takes about ${readingTime(rereadable.value)} here.`,
+      confirmLabel: 'Read everything again',
+      danger: true,
+    })
+    if (!ok) return
+  }
+  imageTextBusy.value = true
+  imageTextResult.value = ''
+  try {
+    const { reset } = await resetImageText(scope)
+    imageTextResult.value =
+      reset === 0
+        ? 'Nothing to queue: no picture matched.'
+        : `${plural(reset, 'picture')} queued to be read again. The reader picks them up on its next pass.`
+    await loadImageText()
+  } catch (e) {
+    pushToast(errorMessage(e), 'error')
+  } finally {
+    imageTextBusy.value = false
+  }
+}
+
+/** A hidden tab skips its refreshes, then catches up as soon as it is shown. */
+function onImageTextVisibility() {
+  if (!document.hidden && imageTextState.value === 'ready' && Date.now() - imageTextLoadedAt >= IMAGE_TEXT_REFRESH_MS) {
+    void loadImageText()
+  }
+}
+
 onMounted(() => {
   loadSync()
   loadIngestStatus()
   loadAlerts()
+  void loadImageText()
+  imageTextTimer = setInterval(() => {
+    if (!document.hidden && imageTextState.value === 'ready') void loadImageText()
+  }, IMAGE_TEXT_REFRESH_MS)
+  document.addEventListener('visibilitychange', onImageTextVisibility)
+})
+
+onBeforeUnmount(() => {
+  if (imageTextTimer !== null) clearInterval(imageTextTimer)
+  document.removeEventListener('visibilitychange', onImageTextVisibility)
 })
 </script>
 
@@ -306,6 +448,104 @@ onMounted(() => {
     <div class="row">
       <button type="button" class="btnCompact btnPrimary" :disabled="busy || !syncInterval.trim()" @click="saveSync">Save interval</button>
       <button type="button" class="btnCompact" :disabled="busy" @click="runSyncNow">Sync now</button>
+    </div>
+  </section>
+
+  <section class="panel settingsSection">
+    <div class="panelHeader">
+      <h2 class="panelTitle">Image text</h2>
+      <span v-if="imageTextState === 'ready' && imageTextBadge" class="badge" :class="imageTextBadge.tone">{{ imageTextBadge.label }}</span>
+      <p class="panelDesc">
+        The <code>ocr</code> service reads the words in every picture, so the viewer can find a meme by what it says.
+        It looks for unread pictures every 5 minutes; videos are not read. Corrections are made on the
+        <RouterLink to="/images">Images</RouterLink> page.
+      </p>
+    </div>
+
+    <StateBlock v-if="imageTextState === 'loading'" kind="loading" compact message="Loading the reader's progress…" />
+    <StateBlock v-else-if="imageTextState === 'unsupported'" kind="unsupported" compact title="Needs a newer bot">
+      This bot version does not read text in pictures (<code>/v1/admin/image-text/status</code>). Update the bot and
+      start its <code>ocr</code> service to search pictures by their words.
+    </StateBlock>
+    <StateBlock
+      v-else-if="imageTextState === 'error'"
+      kind="error"
+      compact
+      title="Could not load the reader's progress"
+      :message="imageTextError"
+      @retry="loadImageText"
+    />
+
+    <div v-else-if="imageText" class="ocrCard">
+      <div v-if="imageText.images > 0 && !lastRun" class="notice noticeWarn">
+        <p>
+          No reader has reported a run yet, so the <code>ocr</code> service may not be running. It is part of both
+          compose files; <code>docker compose ps ocr</code> shows whether it is up.
+        </p>
+      </div>
+
+      <div class="ocrProgress">
+        <div class="ocrProgressHead">
+          <span>
+            <strong class="num">{{ formatInt(imageText.done) }}</strong> of
+            <strong class="num">{{ formatInt(imageText.images) }}</strong> {{ imageText.images === 1 ? 'picture' : 'pictures' }} read
+          </span>
+          <span class="ocrPercent num">{{ imageText.images > 0 ? formatPercent(readShare) : '—' }}</span>
+        </div>
+        <div
+          class="meterTrack ocrTrack"
+          role="progressbar"
+          aria-label="Pictures read"
+          :aria-valuemin="0"
+          :aria-valuemax="imageText.images"
+          :aria-valuenow="imageText.done"
+        >
+          <span class="meterFill" :style="{ width: `${readShare * 100}%` }"></span>
+        </div>
+      </div>
+
+      <dl class="ocrCounts">
+        <div v-for="c in imageTextCounts" :key="c.label" class="ocrCount" :title="c.hint">
+          <dt>{{ c.label }}</dt>
+          <dd class="num" :class="{ textDanger: c.alert }">{{ formatInt(c.value) }}</dd>
+        </div>
+      </dl>
+
+      <div class="ocrRun">
+        <span class="ocrRunLabel">Last run</span>
+        <template v-if="lastRun">
+          <span class="eventBadge" :class="runTone(lastRun.status)">{{ lastRun.status }}</span>
+          <span class="ocrRunSummary">{{ lastRun.summary || lastRun.task || 'No summary' }}</span>
+          <RelTime :value="lastRun.finished_at ?? lastRun.started_at" class="ocrRunWhen" />
+        </template>
+        <span v-else class="ocrRunNone">none yet</span>
+        <RouterLink class="panelLink ocrRunLink" :to="{ path: '/logs', query: { source: 'image_text' } }">Reader runs →</RouterLink>
+        <p v-if="lastRun?.error" class="ocrRunError">{{ lastRun.error }}</p>
+      </div>
+
+      <div class="ocrFoot">
+        <div class="row ocrActions">
+          <button
+            type="button"
+            class="btnCompact"
+            :disabled="imageTextBusy || retryable === 0"
+            :title="retryable === 0 ? 'No picture has failed' : `Queue the ${plural(retryable, 'picture')} that failed, given up included`"
+            @click="resetText('failed')"
+          >
+            Retry failed
+          </button>
+          <button
+            type="button"
+            class="btnCompact"
+            :disabled="imageTextBusy || rereadable === 0"
+            title="Drop the text of every picture not corrected by hand, and read it all again"
+            @click="resetText('all')"
+          >
+            Read everything again
+          </button>
+        </div>
+        <p class="ocrResult" role="status" aria-live="polite">{{ imageTextResult }}</p>
+      </div>
     </div>
   </section>
 
@@ -482,5 +722,129 @@ onMounted(() => {
 
 .alertsForm .settingsField {
   margin-bottom: 0;
+}
+
+/* ---- Image text ---- */
+
+.ocrCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  max-width: var(--measure);
+}
+
+.ocrCard > .notice {
+  margin-bottom: 0;
+}
+
+.ocrProgress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.ocrProgressHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+
+.ocrProgressHead strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.ocrPercent {
+  font-size: var(--fs-sm);
+}
+
+/* Five small tiles: a figure each, labelled above it. */
+.ocrCounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  gap: var(--sp-3);
+  margin: 0;
+}
+
+.ocrCount {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-alt);
+  cursor: help;
+}
+
+.ocrCount dt {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ocrCount dd {
+  margin: 0;
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.ocrCount dd.textDanger {
+  color: var(--danger-text);
+}
+
+.ocrRun {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-md);
+}
+
+.ocrRunLabel {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-label);
+}
+
+.ocrRunSummary {
+  min-width: 0;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.ocrRunNone,
+.ocrRunWhen {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.ocrRunLink {
+  margin-left: auto;
+}
+
+.ocrRunError {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+
+.ocrActions {
+  margin-bottom: 0;
+}
+
+.ocrResult {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.ocrResult:empty {
+  margin: 0;
 }
 </style>

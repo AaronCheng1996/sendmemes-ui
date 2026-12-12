@@ -8,6 +8,7 @@ import { useAsyncTask } from '../composables/useAsyncTask'
 import { useToast } from '../composables/useToast'
 import { usePageSize } from '../composables/usePageSize'
 import { usePreviewSize } from '../composables/usePreviewSize'
+import ImageTextEditor from '../components/ImageTextEditor.vue'
 import Pagination from '../components/Pagination.vue'
 import ThumbPreview from '../components/ThumbPreview.vue'
 import { formatAbsolute } from '../utils/time'
@@ -32,7 +33,9 @@ type ImageSortKey = 'id' | 'album_id' | 'url' | 'source' | 'guild_id' | 'file_id
 const sortKey = ref<ImageSortKey>('id')
 const sortDir = ref<'asc' | 'desc'>('asc')
 
-type ImageFilterField = 'all' | 'id' | 'album_id' | 'url' | 'source' | 'guild_id' | 'file_id'
+// 'text' searches the words the OCR reader found in a picture, the way the
+// viewer does: case, spacing and full-width forms ignored. 'all' leaves it out.
+type ImageFilterField = 'all' | 'id' | 'album_id' | 'url' | 'source' | 'guild_id' | 'file_id' | 'text'
 const filterFieldInput = ref<ImageFilterField>('all')
 const filterTextInput = ref('')
 const filterField = ref<ImageFilterField>('all')
@@ -41,6 +44,20 @@ const filterText = ref('')
 // Files a sync no longer finds are soft-deleted, not dropped, so they stay out
 // of the way until someone asks to see them.
 const includeDeleted = ref(false)
+
+// Pictures whose detail is open: the text read off them, and a box to correct
+// it. Videos are not read, so they have no detail to open.
+const expanded = ref<Set<number>>(new Set())
+
+function hasDetail(img: Image) {
+  return img.kind !== 'video'
+}
+
+function toggleExpand(img: Image) {
+  const next = new Set(expanded.value)
+  if (!next.delete(img.id)) next.add(img.id)
+  expanded.value = next
+}
 
 const newImage = ref({
   url: '',
@@ -174,8 +191,14 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
           <option value="source">Source</option>
           <option value="guild_id">Guild ID</option>
           <option value="file_id">File ID</option>
+          <option value="text">Text</option>
         </select>
-        <input v-model="filterTextInput" class="inputGrow" placeholder="Filter query…" @keydown.enter="applyFilters" />
+        <input
+          v-model="filterTextInput"
+          class="inputGrow"
+          :placeholder="filterFieldInput === 'text' ? 'Words in the picture…' : 'Filter query…'"
+          @keydown.enter="applyFilters"
+        />
         <button type="button" class="btnCompact" :disabled="busy" @click="applyFilters">Apply</button>
       </div>
       <div class="toolbarActions">
@@ -196,6 +219,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
     <p class="muted tableHint">
       Album ID limits rows to one album; filter and sort apply to <strong>all matching rows</strong> before pagination.
       Files a sync no longer finds are hidden unless <strong>Show deleted</strong> is on.
+      Open a picture's ID to see the text read off it and correct it.
     </p>
 
     <div class="progressBar" :class="{ progressBarActive: busy }" role="progressbar" aria-label="Working" :aria-busy="busy"></div>
@@ -224,8 +248,22 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
         </tr>
       </thead>
       <tbody>
-        <tr v-for="img in images" :key="img.id">
-          <td data-label="ID">{{ img.id }}</td>
+        <template v-for="img in images" :key="img.id">
+        <tr :class="{ rowOpen: expanded.has(img.id) }">
+          <td data-label="ID">
+            <button
+              v-if="hasDetail(img)"
+              type="button"
+              class="idToggle"
+              :aria-expanded="expanded.has(img.id)"
+              :aria-controls="`image-${img.id}-detail`"
+              title="Show the text read off this picture"
+              @click="toggleExpand(img)"
+            >
+              <span class="rowCaret" aria-hidden="true">{{ expanded.has(img.id) ? '▾' : '▸' }}</span>{{ img.id }}
+            </button>
+            <template v-else>{{ img.id }}</template>
+          </td>
           <td v-if="previewSize !== 'off'" data-label="Preview">
             <ThumbPreview
               :src="img.kind === 'video' ? undefined : img.preview_url"
@@ -289,6 +327,12 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
             </div>
           </td>
         </tr>
+        <tr v-if="expanded.has(img.id) && hasDetail(img)" :id="`image-${img.id}-detail`" :key="`${img.id}-detail`" class="rowDetail">
+          <td :colspan="previewSize !== 'off' ? 9 : 8">
+            <ImageTextEditor :image="img" />
+          </td>
+        </tr>
+        </template>
       </tbody>
     </table>
 
@@ -336,3 +380,24 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
     </Teleport>
   </section>
 </template>
+
+<style scoped>
+/* The ID doubles as the row's disclosure button, like the caret cell on Albums,
+   but a real button so it can be reached from the keyboard. */
+.idToggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.idToggle:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+</style>

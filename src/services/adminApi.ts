@@ -7,6 +7,9 @@ import type {
   AuditLog,
   DeliveryRule,
   Image,
+  ImageText,
+  ImageTextResetScope,
+  ImageTextStatus,
   Job,
   MessageStyle,
   NextRuns,
@@ -431,3 +434,44 @@ export async function putAlertSettings(input: { enabled: boolean; channel_id: st
 export async function sendTestAlert() {
   return (await adminFetch('/v1/admin/alert-settings/test', { method: 'POST' })) as { sent: boolean; channel_id: string }
 }
+
+/** How far the OCR reader has got through the library, with its latest run. */
+export async function getImageTextStatus() {
+  return (await adminFetch('/v1/admin/image-text/status')) as ImageTextStatus
+}
+
+/** Have the reader go over pictures again. Their text is dropped now and read
+ *  back on its next passes; text corrected by hand is never touched. */
+export async function resetImageText(scope: ImageTextResetScope) {
+  return (await adminFetch('/v1/admin/image-text/reset', {
+    method: 'POST',
+    body: JSON.stringify({ scope }),
+  })) as { reset: number }
+}
+
+/** One picture's text, or null when none is recorded yet: the bot answers a
+ *  picture the reader has not got to with the same JSON 404 as an unknown one.
+ *  A plain 404 (a bot without the endpoint) still throws, as unsupported. */
+export async function getImageText(imageId: number): Promise<ImageText | null> {
+  try {
+    return (await adminFetch(`/v1/admin/images/${imageId}/text`)) as ImageText
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404 && !e.unsupported) return null
+    throw e
+  }
+}
+
+/** Replace a picture's text with a correction. The bot trims it, caps it at
+ *  IMAGE_TEXT_MAX_BYTES, and marks it edited so the reader leaves it alone. */
+export async function correctImageText(imageId: number, text: string) {
+  return (await adminFetch(`/v1/admin/images/${imageId}/text`, {
+    method: 'PATCH',
+    body: JSON.stringify({ text }),
+  })) as ImageText
+}
+
+/** The longest correction the bot accepts, in UTF-8 bytes. */
+export const IMAGE_TEXT_MAX_BYTES = 20000
+
+/** How many times the reader tries a failing picture before giving up on it. */
+export const IMAGE_TEXT_MAX_ATTEMPTS = 3

@@ -30,6 +30,8 @@ const ACTION_LABELS: Record<string, string> = {
   'settings.message_defaults': 'Changed message defaults',
   'settings.ingest_key': 'Changed the run ingest key',
   'settings.alerts': 'Changed failure alerts',
+  'image_text.reset': 'Queued pictures to read again',
+  'image_text.edit': "Corrected a picture's text",
 }
 
 const TARGET_LABELS: Record<string, string> = {
@@ -40,6 +42,7 @@ const TARGET_LABELS: Record<string, string> = {
   sync: 'Syncs',
   app_settings: 'Settings',
   settings: 'Keys and alerts',
+  image_text: 'Picture text',
 }
 
 const route = useRoute()
@@ -139,7 +142,7 @@ function actionTone(a: string) {
   const verb = a.split('.').pop() ?? ''
   if (verb === 'create') return 'badgeOk'
   if (verb === 'delete') return 'badgeDanger'
-  if (verb.includes('test') || verb.includes('trigger')) return 'badgeAccent'
+  if (verb.includes('test') || verb.includes('trigger') || verb === 'reset') return 'badgeAccent'
   if (a.startsWith('settings.') || verb.includes('settings') || verb.includes('key')) return 'badgeWarn'
   return 'badgeInfo'
 }
@@ -179,6 +182,12 @@ function targetOf(row: AuditLog): Target {
     case 'app_settings':
     case 'settings':
       return { label: 'Settings', detail: id.replace(/_/g, ' '), to: '/settings' }
+    case 'image_text':
+      // An edit names its picture; a reset covers the library (its scope is in
+      // the details), and the reader's progress is on the Settings page.
+      return id
+        ? { label: `Image #${id}`, detail: 'text', to: '/images' }
+        : { label: 'Picture text', detail: '', to: '/settings' }
     default:
       return { label: row.target_type || '—', detail: id }
   }
