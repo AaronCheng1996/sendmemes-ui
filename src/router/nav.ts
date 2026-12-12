@@ -44,6 +44,7 @@ export const NAV: NavEntry[] = [
     children: [
       { to: '/logs', label: 'Runs' },
       { to: '/activity', label: 'Activity' },
+      { to: '/audit', label: 'Audit log' },
     ],
   },
   {

@@ -31,6 +31,7 @@ const router = createRouter({
     { path: '/stats', component: () => import('../views/StatsPage.vue'), meta: { title: 'Stats' } },
     { path: '/activity', component: () => import('../views/ActivityPage.vue'), meta: { title: 'Activity' } },
     { path: '/logs', component: () => import('../views/LogsPage.vue'), meta: { title: 'Runs' } },
+    { path: '/audit', component: () => import('../views/AuditPage.vue'), meta: { title: 'Audit log' } },
     { path: '/settings', component: () => import('../views/SettingsPage.vue'), meta: { title: 'Settings' } },
     // The pages were called System log and Connection until v1.9; keep the old
     // paths working so a bookmark does not land on a blank router miss.
