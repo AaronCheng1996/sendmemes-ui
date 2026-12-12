@@ -21,7 +21,10 @@ export function formatRelative(input: string | Date, now: number = Date.now()): 
   if (Number.isNaN(d.getTime())) return typeof input === 'string' ? input : ''
 
   const diffSeconds = (d.getTime() - now) / 1000
-  if (Math.abs(diffSeconds) < 45) return diffSeconds >= 0 ? 'in a moment' : 'just now'
+  // A timestamp the server stamped a moment ago can sit a few seconds ahead of
+  // this machine's clock; that is "just now", not something still to come.
+  if (diffSeconds > -45 && diffSeconds < 5) return 'just now'
+  if (diffSeconds >= 5 && diffSeconds < 45) return 'in a moment'
   for (const [unit, secondsInUnit] of RELATIVE_UNITS) {
     if (Math.abs(diffSeconds) >= secondsInUnit) {
       return rtf.format(Math.round(diffSeconds / secondsInUnit), unit)

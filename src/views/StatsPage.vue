@@ -135,11 +135,29 @@ function formatDay(iso: string) {
   return dayFormat.format(new Date(y, m - 1, d))
 }
 
+// The API groups folders at the first depth that splits the library, so with a
+// single root every path starts with that root's name. Showing it on every row
+// says nothing; the full path stays in the row's tooltip.
+function sharedFolderPrefix(paths: string[]): string {
+  const split = paths.filter((p) => p !== '(none)').map((p) => p.split('/'))
+  if (split.length < 2) return ''
+  const shared: string[] = []
+  for (let i = 0; split.every((s) => i < s.length - 1 && s[i] === split[0][i]); i++) shared.push(split[0][i])
+  return shared.length ? shared.join('/') + '/' : ''
+}
+
 const folders = computed(() => {
   const list = (stats.value?.folders ?? []).map((f) => ({ ...f, files: f.images + f.videos }))
   const max = Math.max(1, ...list.map((f) => f.files))
-  return list.map((f) => ({ ...f, share: f.files / max }))
+  const prefix = sharedFolderPrefix(list.map((f) => f.path))
+  return list.map((f) => ({
+    ...f,
+    share: f.files / max,
+    label: f.path === '(none)' ? 'No folder' : f.path.slice(prefix.length),
+  }))
 })
+
+const folderRoot = computed(() => sharedFolderPrefix(folders.value.map((f) => f.path)).replace(/\/$/, ''))
 
 const sendModes = computed(() => {
   const entries = Object.entries(stats.value?.send_modes ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -250,12 +268,14 @@ function albumLink(row: StatsAlbumRow) {
       <section class="panel">
         <div class="panelHeader">
           <h2 class="panelTitle">Folders</h2>
-          <p class="panelDesc">Files per top-level folder, largest first.</p>
+          <p class="panelDesc">
+            Files per folder<template v-if="folderRoot"> in {{ folderRoot }}</template>, largest first.
+          </p>
         </div>
         <StateBlock v-if="!folders.length" kind="empty" compact message="No albums yet." />
         <ul v-else class="meterList">
           <li v-for="f in folders" :key="f.path" class="meterRow" :title="`${f.path}: ${plural(f.albums, 'album')}`">
-            <span class="meterName">{{ f.path === '(none)' ? 'No folder' : f.path }}</span>
+            <span class="meterName">{{ f.label }}</span>
             <span class="meterTrack" aria-hidden="true"><span class="meterFill" :style="{ width: `${f.share * 100}%` }"></span></span>
             <span class="meterValue">
               <strong>{{ formatInt(f.files) }}</strong> files · {{ formatBytes(f.bytes) }}
