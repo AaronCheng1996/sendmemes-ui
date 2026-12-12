@@ -28,6 +28,7 @@ const router = createRouter({
     { path: '/schedule', component: () => import('../views/SchedulePage.vue'), meta: { title: 'Schedule' } },
     { path: '/schedule/new', component: () => import('../views/RuleEditorPage.vue'), meta: { title: 'New rule' } },
     { path: '/schedule/:id(\\d+)', component: () => import('../views/RuleEditorPage.vue'), meta: { title: 'Edit rule' } },
+    { path: '/stats', component: () => import('../views/StatsPage.vue'), meta: { title: 'Stats' } },
     { path: '/activity', component: () => import('../views/ActivityPage.vue'), meta: { title: 'Activity' } },
     { path: '/logs', component: () => import('../views/LogsPage.vue'), meta: { title: 'Runs' } },
     { path: '/settings', component: () => import('../views/SettingsPage.vue'), meta: { title: 'Settings' } },

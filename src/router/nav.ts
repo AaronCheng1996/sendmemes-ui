@@ -31,6 +31,11 @@ export const NAV: NavEntry[] = [
     icon: `<path d="M4 4h12v13H4zm0 4h12" ${stroke} /><path d="M7 2v3M13 2v3" ${stroke} /><circle cx="8" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" />`,
   },
   {
+    to: '/stats',
+    label: 'Stats',
+    icon: `<path d="M3 17h14" ${stroke} /><path d="M5 14V9M9 14V4M13 14v-6M17 14v-3" ${stroke} stroke-width="2.2" />`,
+  },
+  {
     // Everything that writes a history: the run log (task_runs), what syncs
     // changed (sync_events) and who did what (admin_audit_logs).
     to: '/logs',

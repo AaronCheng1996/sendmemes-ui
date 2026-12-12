@@ -86,7 +86,6 @@
   --status-critical: #dc3c3d;
   --chart-grid: #1d2843;
   --chart-axis: #3a4769;
-  --chart-band: rgba(120, 140, 180, 0.08);
 
   /*
    * Type scale. Four steps cover everything below body size; the file used to
@@ -204,7 +203,6 @@
   --series-muted: #c9d2e6;
   --chart-grid: #e7ecf6;
   --chart-axis: #c2cbe0;
-  --chart-band: rgba(70, 90, 140, 0.06);
 }
 
 :root {
@@ -647,7 +645,10 @@ textarea:focus {
 }
 
 .panelHeader .panelDesc {
+  /* Its own line under the title; the measure would otherwise shrink the
+     basis enough to squeeze it in beside the title. */
   flex-basis: 100%;
+  max-width: none;
 }
 
 .panelLink {
@@ -1245,6 +1246,9 @@ legend {
 
 .segmented {
   display: inline-flex;
+  /* Inside a column-flex .field it would otherwise stretch to the full row. */
+  align-self: flex-start;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: var(--sp-1);
   padding: var(--sp-1);
@@ -1404,6 +1408,18 @@ tbody tr:hover {
 td.colActions {
   width: 1%;
   white-space: nowrap;
+}
+
+/* A short table that stays a table on a phone: its least useful columns go. */
+@media (max-width: 560px) {
+  .hideNarrow {
+    display: none;
+  }
+
+  .tableCompact th,
+  .tableCompact td {
+    padding: var(--sp-2);
+  }
 }
 
 .urlCell {
@@ -2354,15 +2370,6 @@ a.itemTitle:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.chartBand {
-  fill: var(--chart-band);
-}
-
-.chartBandLabel {
-  fill: var(--text-faint);
-  font-size: var(--fs-2xs);
-}
-
 .chartCol {
   cursor: default;
 }
@@ -2495,16 +2502,19 @@ a.itemTitle:hover {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
+  display: grid;
+  /* Rows share the columns (subgrid), so every bar starts and ends at the
+     same x whatever the length of its name or figure. */
+  grid-template-columns: minmax(6rem, 11rem) 1fr auto;
+  gap: var(--sp-4) var(--sp-5);
 }
 
 .meterRow {
   display: grid;
-  grid-template-columns: minmax(6rem, 11rem) 1fr auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--sp-2) var(--sp-5);
+  row-gap: var(--sp-2);
   font-size: var(--fs-md);
 }
 
@@ -2546,7 +2556,7 @@ a.itemTitle:hover {
 
 @media (max-width: 560px) {
   /* The bar drops under the name where the list is narrow. */
-  .meterRow {
+  .meterList {
     grid-template-columns: 1fr auto;
   }
 
