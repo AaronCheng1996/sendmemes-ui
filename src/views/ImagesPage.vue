@@ -263,28 +263,30 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
             <input v-if="editingImageId === img.id" v-model="editingImage.file_id" class="inputInlineEdit" />
             <span v-else>{{ img.file_id || '-' }}</span>
           </td>
-          <td class="actions" data-label="Actions">
-            <template v-if="editingImageId === img.id">
-              <button type="button" class="btnCompact btnPrimary" :disabled="busy" @click="runTask(() => onUpdate(img.id))">Save</button>
-              <button type="button" class="btnCompact" @click="editingImageId = null">Cancel</button>
-            </template>
-            <template v-else>
-              <button
-                type="button"
-                class="btnCompact"
-                @click="
-                  editingImageId = img.id;
-                  editingImage = {
-                    url: img.url || '',
-                    source: img.source || '',
-                    guild_id: img.guild_id || '',
-                    album_id: String(img.album_id || ''),
-                    file_id: String(img.file_id || ''),
-                  };
-                "
-              >Edit</button>
-              <button type="button" class="btnCompact btnDanger" :disabled="busy" @click="runTask(() => onDelete(img.id))">Delete</button>
-            </template>
+          <td class="colActions">
+            <div class="rowActions">
+              <template v-if="editingImageId === img.id">
+                <button type="button" class="btnCompact btnPrimary" :disabled="busy" @click="runTask(() => onUpdate(img.id))">Save</button>
+                <button type="button" class="btnCompact" @click="editingImageId = null">Cancel</button>
+              </template>
+              <template v-else>
+                <button
+                  type="button"
+                  class="btnCompact"
+                  @click="
+                    editingImageId = img.id;
+                    editingImage = {
+                      url: img.url || '',
+                      source: img.source || '',
+                      guild_id: img.guild_id || '',
+                      album_id: String(img.album_id || ''),
+                      file_id: String(img.file_id || ''),
+                    };
+                  "
+                >Edit</button>
+                <button type="button" class="btnCompact btnDanger" :disabled="busy" @click="runTask(() => onDelete(img.id))">Delete</button>
+              </template>
+            </div>
           </td>
         </tr>
       </tbody>

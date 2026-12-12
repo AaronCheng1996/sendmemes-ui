@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import type { Album, AlbumSendMode, Image } from '../types/admin'
 import { createAlbum, deleteAlbum, listAlbumMedia, listAlbums, sendAlbumTest, updateAlbum } from '../services/adminApi'
@@ -68,6 +68,16 @@ const filterText = ref('')
 // Albums whose source folder vanished are soft-deleted, not dropped, so they
 // stay out of the way until someone asks to see them.
 const includeMissing = ref(false)
+
+// Deep links from Stats and the audit log: ?q=<album name>, ?sort=rating,
+// ?missing=1.
+const query = useRoute().query
+if (typeof query.q === 'string' && query.q.trim()) {
+  filterFieldInput.value = filterField.value = 'name'
+  filterTextInput.value = filterText.value = query.q.trim()
+}
+if (query.sort === 'rating') sortKey.value = 'positive_rating'
+if (query.missing === '1') includeMissing.value = true
 
 const newAlbumName = ref('')
 const newAlbumSendMode = ref<AlbumSendMode>('Random')
@@ -321,18 +331,20 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
             <span v-else>{{ a.send_mode }}</span>
           </td>
           <td data-label="Rating">{{ a.positive_rating ?? 0 }}</td>
-          <td class="actions" data-label="Actions">
-            <template v-if="editingAlbumId === a.id">
-              <button type="button" class="btnCompact btnPrimary" :disabled="busy" @click="runTask(() => onUpdate(a.id))">Save</button>
-              <button type="button" class="btnCompact" @click="editingAlbumId = null">Cancel</button>
-            </template>
-            <template v-else>
-              <button type="button" class="btnCompact" @click="viewImages(a.id)">View images</button>
-              <button type="button" class="btnCompact" @click="startEdit(a)">Edit</button>
-              <button type="button" class="btnCompact" title="Edit send_config_json (batch size, cover, order, caption, NSFW)" @click="openConfigEdit(a)">Config</button>
-              <button type="button" class="btnCompact" title="Send a test message to the schedule channel (caption [TEST] …)" :disabled="busy" @click="runTask(() => onSendTest(a.id))">Send test</button>
-              <button type="button" class="btnCompact btnDanger" :disabled="busy" @click="runTask(() => onDelete(a.id))">Delete</button>
-            </template>
+          <td class="colActions">
+            <div class="rowActions">
+              <template v-if="editingAlbumId === a.id">
+                <button type="button" class="btnCompact btnPrimary" :disabled="busy" @click="runTask(() => onUpdate(a.id))">Save</button>
+                <button type="button" class="btnCompact" @click="editingAlbumId = null">Cancel</button>
+              </template>
+              <template v-else>
+                <button type="button" class="btnCompact" @click="viewImages(a.id)">View images</button>
+                <button type="button" class="btnCompact" @click="startEdit(a)">Edit</button>
+                <button type="button" class="btnCompact" title="Edit send_config_json (batch size, cover, order, caption, NSFW)" @click="openConfigEdit(a)">Config</button>
+                <button type="button" class="btnCompact" title="Send a test message to the schedule channel (caption [TEST] …)" :disabled="busy" @click="runTask(() => onSendTest(a.id))">Send test</button>
+                <button type="button" class="btnCompact btnDanger" :disabled="busy" @click="runTask(() => onDelete(a.id))">Delete</button>
+              </template>
+            </div>
           </td>
         </tr>
         <tr v-if="expanded.has(a.id)" :key="`${a.id}-detail`" class="rowDetail">
@@ -413,16 +425,6 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
 </template>
 
 <style scoped>
-/* Five buttons wrapping to a second line made every row twice as tall. The
-   shared .actions is a wrapping flex row, so this has to turn the wrap off —
-   white-space alone does nothing to flex items. width:1% then lets the column
-   shrink to exactly the buttons and hands the slack to Name. */
-.actions {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-  width: 1%;
-}
-
 /* "10 minutes ago" is not worth two lines. */
 .updatedCell {
   white-space: nowrap;
@@ -467,5 +469,11 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
 .configError {
   color: var(--danger-text);
   font-size: var(--fs-xs);
+}
+
+@media (max-width: 760px) {
+  .nameCol {
+    max-width: none;
+  }
 }
 </style>

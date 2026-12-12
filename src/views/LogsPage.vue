@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import Pagination from '../components/Pagination.vue'
 import type { TaskRun } from '../types/admin'
@@ -16,7 +17,9 @@ const offset = ref(0)
 const limit = usePageSize('sendmemes_ui_runs_page_size', 20)
 
 const sourceFilter = ref('')
-const statusFilter = ref('')
+// ?status=failed is how Stats links to the failures.
+const initialStatus = useRoute().query.status
+const statusFilter = ref(typeof initialStatus === 'string' ? initialStatus : '')
 
 // Which rows are expanded. One run is one line until someone asks for the rest,
 // which is the whole point of the page.
