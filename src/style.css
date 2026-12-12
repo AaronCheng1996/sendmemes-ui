@@ -635,6 +635,8 @@ textarea:focus {
 .panelTitle {
   margin: 0;
   font-size: var(--fs-h3);
+  /* Also used on a <legend>, which does not inherit a heading's weight. */
+  font-weight: 700;
 }
 
 .panelDesc {
@@ -1389,6 +1391,21 @@ tbody tr:hover {
   align-items: center;
 }
 
+/* Row buttons live in a div inside the cell: a flex <td> stops being a table
+   cell, so it can no longer shrink to its content and the buttons stack. */
+.rowActions {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+td.colActions {
+  width: 1%;
+  white-space: nowrap;
+}
+
 .urlCell {
   max-width: 330px;
   word-break: break-all;
@@ -1489,6 +1506,14 @@ tbody tr:hover {
 
   .tableResponsive td.actions::before {
     content: none;
+  }
+
+  .tableResponsive td.colActions {
+    width: 100%;
+  }
+
+  .tableResponsive .rowActions {
+    flex-wrap: wrap;
   }
 
   .tableResponsive .urlCell,
