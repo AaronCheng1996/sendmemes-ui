@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+
 import { usePreviewSize } from '../composables/usePreviewSize'
+import { formatInt } from '../utils/format'
 
 const props = defineProps<{
   total: number
@@ -8,6 +10,10 @@ const props = defineProps<{
   limit: number
   busy?: boolean
   pageSizeOptions?: number[]
+  /** Show the thumbnail-size picker (pages that have a preview column). */
+  previewPicker?: boolean
+  /** Hide the page-size and preview pickers (for the copy under a table). */
+  navOnly?: boolean
 }>()
 
 const { previewSize } = usePreviewSize()
@@ -22,15 +28,20 @@ const sizeOptions = computed(() => props.pageSizeOptions ?? [10, 20, 50, 100])
 const currentPage = computed(() => Math.floor(props.offset / Math.max(1, props.limit)) + 1)
 const totalPages = computed(() => Math.max(1, Math.ceil(props.total / Math.max(1, props.limit))))
 
-const jumpInput = ref('')
-
-watch(currentPage, (p) => {
-  jumpInput.value = String(p)
-})
+// The page box doubles as "go to page": type a number, press Enter or leave it.
+const pageInput = ref(String(currentPage.value))
+watch(currentPage, (p) => (pageInput.value = String(p)))
 
 function goTo(page: number) {
   const clamped = Math.min(Math.max(1, page), totalPages.value)
-  emit('update:offset', (clamped - 1) * props.limit)
+  if (clamped !== currentPage.value) emit('update:offset', (clamped - 1) * props.limit)
+  pageInput.value = String(clamped)
+}
+
+function submitPage() {
+  const n = parseInt(pageInput.value, 10)
+  if (Number.isFinite(n)) goTo(n)
+  else pageInput.value = String(currentPage.value)
 }
 
 function changeLimit(e: Event) {
@@ -39,53 +50,42 @@ function changeLimit(e: Event) {
   emit('update:offset', 0)
 }
 
-function submitJump() {
-  const raw = String(jumpInput.value ?? '').trim()
-  const n = parseInt(raw, 10)
-  if (!Number.isFinite(n)) return
-  goTo(n)
-}
-
 const rangeStart = computed(() => (props.total === 0 ? 0 : props.offset + 1))
 const rangeEnd = computed(() => Math.min(props.total, props.offset + props.limit))
 </script>
 
 <template>
-  <div class="pagination">
-    <!-- Row 1: navigation -->
+  <nav class="pagination" aria-label="Pagination">
     <div class="paginationNav">
-      <button type="button" class="btnCompact" :disabled="busy || currentPage <= 1" @click="goTo(1)">«</button>
-      <button type="button" class="btnCompact" :disabled="busy || currentPage <= 1" @click="goTo(currentPage - 1)">‹</button>
-      <span class="pageLabel">Page {{ currentPage }} / {{ totalPages }}</span>
-      <button type="button" class="btnCompact" :disabled="busy || currentPage >= totalPages" @click="goTo(currentPage + 1)">›</button>
-      <button type="button" class="btnCompact" :disabled="busy || currentPage >= totalPages" @click="goTo(totalPages)">»</button>
+      <button type="button" class="btnCompact btnIcon" aria-label="First page" :disabled="busy || currentPage <= 1" @click="goTo(1)">«</button>
+      <button type="button" class="btnCompact btnIcon" aria-label="Previous page" :disabled="busy || currentPage <= 1" @click="goTo(currentPage - 1)">‹</button>
       <label class="paginationJump">
-        <span class="paginationJumpLabel">Go to</span>
+        <span class="paginationJumpLabel">Page</span>
         <input
-          v-model="jumpInput"
+          v-model="pageInput"
           class="inputCompact"
-          type="number"
-          :min="1"
-          :max="totalPages"
-          :disabled="busy"
-          title="Page number"
-          @keydown.enter.prevent="submitJump"
+          inputmode="numeric"
+          :disabled="busy || totalPages <= 1"
+          aria-label="Page number"
+          @keydown.enter.prevent="submitPage"
+          @blur="submitPage"
         />
-        <button type="button" class="btnCompact" :disabled="busy" @click="submitJump">Go</button>
+        <span class="paginationJumpLabel">of {{ formatInt(totalPages) }}</span>
       </label>
-      <span class="pageInfo">{{ rangeStart }}–{{ rangeEnd }} of {{ total }}</span>
+      <button type="button" class="btnCompact btnIcon" aria-label="Next page" :disabled="busy || currentPage >= totalPages" @click="goTo(currentPage + 1)">›</button>
+      <button type="button" class="btnCompact btnIcon" aria-label="Last page" :disabled="busy || currentPage >= totalPages" @click="goTo(totalPages)">»</button>
+      <span class="pageInfo">{{ formatInt(rangeStart) }}–{{ formatInt(rangeEnd) }} of {{ formatInt(total) }}</span>
     </div>
-    <!-- Row 2: settings -->
-    <div class="paginationSettings">
-      <select class="selectCompact" :value="limit" :disabled="busy" @change="changeLimit">
+    <div v-if="!navOnly" class="paginationSettings">
+      <select class="selectCompact" :value="limit" :disabled="busy" aria-label="Rows per page" @change="changeLimit">
         <option v-for="n in sizeOptions" :key="n" :value="n">{{ n }} / page</option>
       </select>
-      <select v-model="previewSize" class="selectCompact" :disabled="busy" title="Preview thumbnail size">
-        <option value="off">Preview: Off</option>
-        <option value="small">Preview: Small</option>
-        <option value="medium">Preview: Medium</option>
-        <option value="large">Preview: Large</option>
+      <select v-if="previewPicker" v-model="previewSize" class="selectCompact" :disabled="busy" aria-label="Preview thumbnail size">
+        <option value="off">Preview: off</option>
+        <option value="small">Preview: small</option>
+        <option value="medium">Preview: medium</option>
+        <option value="large">Preview: large</option>
       </select>
     </div>
-  </div>
+  </nav>
 </template>

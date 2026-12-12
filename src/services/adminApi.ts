@@ -1,5 +1,24 @@
 import { useConnection } from '../composables/useConnection'
-import type { Album, AlbumPathFilter, AlbumSendMode, DeliveryRule, Image, Job, MessageStyle, Page, SyncEvent, SyncSettings, SystemStatus, TaskRun } from '../types/admin'
+import type {
+  AlertSettings,
+  Album,
+  AlbumPathFilter,
+  AlbumSendMode,
+  AuditLog,
+  DeliveryRule,
+  Image,
+  Job,
+  MessageStyle,
+  NextRuns,
+  Page,
+  RulePreview,
+  RuleSelection,
+  Stats,
+  SyncEvent,
+  SyncSettings,
+  SystemStatus,
+  TaskRun,
+} from '../types/admin'
 
 const EMPTY_ALBUM_CONFIG = '{}'
 
@@ -49,21 +68,60 @@ function appendListQS(sp: URLSearchParams, p: { sortBy?: string; sortOrder?: Sor
   }
 }
 
+/**
+ * A failed admin request. `unsupported` marks the one failure a page should not
+ * treat as an error: an endpoint this bot does not have yet. Fiber answers an
+ * unknown route with a plain-text 404, while a handler's own 404 ("rule not
+ * found") carries the JSON {error} body — that difference tells them apart.
+ */
+export class ApiError extends Error {
+  readonly status: number
+  readonly unsupported: boolean
+
+  constructor(message: string, status: number, unsupported = false) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.unsupported = unsupported
+  }
+}
+
+/** True when `e` says the bot predates the endpoint that was called. */
+export function isUnsupported(e: unknown): boolean {
+  return e instanceof ApiError && e.unsupported
+}
+
+/** A readable message for any thrown value. */
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
 export async function adminFetch(path: string, init?: RequestInit) {
   const { normalizedBase, adminKey } = useConnection()
   const headers = new Headers(init?.headers || {})
   headers.set('Content-Type', 'application/json')
   headers.set('X-Admin-Key', adminKey.value)
-  const res = await fetch(`${normalizedBase.value}${path}`, { ...init, headers })
+  let res: Response
+  try {
+    res = await fetch(`${normalizedBase.value}${path}`, { ...init, headers })
+  } catch {
+    throw new ApiError(`Cannot reach the bot at ${normalizedBase.value}`, 0)
+  }
   if (!res.ok) {
-    let errMsg = `${res.status} ${res.statusText}`
+    let errMsg = `${res.status} ${res.statusText}`.trim()
+    let jsonError = false
     try {
       const payload = (await res.json()) as { error?: string }
-      if (payload.error) errMsg = payload.error
+      if (payload.error) {
+        errMsg = payload.error
+        jsonError = true
+      }
     } catch {
-      // ignore non-json error payload
+      // A non-JSON body: Fiber's own "Cannot GET /…" for a route it lacks.
     }
-    throw new Error(errMsg)
+    const unsupported = (res.status === 404 || res.status === 405) && !jsonError
+    if (unsupported) errMsg = `This bot version has no ${init?.method ?? 'GET'} ${path.split('?')[0]} endpoint`
+    throw new ApiError(errMsg, res.status, unsupported)
   }
   if (res.status === 204) return null
   return res.json()
@@ -168,6 +226,9 @@ export type DeliveryRuleInput = {
   send_interval: string
   history_size: number
   enabled: boolean
+  /** Always sent: PATCH replaces the whole rule, and a bot that knows the field
+   *  reads a missing one as 'uniform'. An older bot ignores it. */
+  selection: RuleSelection
   message_style: MessageStyle
   /** Which albums the rule covers; omit or send {mode:'all'} for every album. */
   album_filter: AlbumPathFilter
@@ -175,6 +236,22 @@ export type DeliveryRuleInput = {
 
 export async function listRules() {
   return (await adminFetch('/v1/admin/delivery-rules')) as DeliveryRule[]
+}
+
+export async function getRule(id: number) {
+  return (await adminFetch(`/v1/admin/delivery-rules/${id}`)) as DeliveryRule
+}
+
+/** Validate an interval and list its next fire times. Cheap: the rule editor
+ *  calls it on every (debounced) keystroke. */
+export async function getNextRuns(interval: string, count = 5, signal?: AbortSignal) {
+  const sp = new URLSearchParams({ interval, count: String(count) })
+  return (await adminFetch(`/v1/admin/schedule/next-runs?${sp}`, { signal })) as NextRuns
+}
+
+/** What a saved rule would do next: run times, scope and draw odds. */
+export async function getRulePreview(id: number, count = 5) {
+  return (await adminFetch(`/v1/admin/delivery-rules/${id}/preview?count=${count}`)) as RulePreview
 }
 
 export async function createRule(input: DeliveryRuleInput) {
@@ -298,4 +375,52 @@ export async function testRule(id: number, albumId?: number) {
     method: 'POST',
     body: JSON.stringify({ album_id: albumId ?? 0 }),
   })) as Job
+}
+
+/** Library, folder and per-day numbers for the Stats page. `tz` decides where
+ *  a day starts; the bot rejects a zone it does not know with a 400. */
+export async function getStats(days: number, tz: string) {
+  const sp = new URLSearchParams({ days: String(days), tz })
+  return (await adminFetch(`/v1/admin/stats?${sp}`)) as Stats
+}
+
+export type AuditLogListParams = {
+  offset?: number
+  limit?: number
+  /** Exact action, e.g. rule.update; empty for any. */
+  action?: string
+  /** Exact target type, e.g. delivery_rule; empty for any. */
+  targetType?: string
+}
+
+/** Who did what through the admin API, newest first. */
+export async function listAuditLogs(p: AuditLogListParams = {}) {
+  const sp = new URLSearchParams()
+  sp.set('offset', String(p.offset ?? 0))
+  sp.set('limit', String(p.limit ?? 50))
+  if (p.action?.trim()) sp.set('action', p.action.trim())
+  if (p.targetType?.trim()) sp.set('target_type', p.targetType.trim())
+  return (await adminFetch(`/v1/admin/audit-logs?${sp}`)) as Page<AuditLog>
+}
+
+/** Every action the log has recorded, for the page's filter. */
+export async function listAuditActions() {
+  return ((await adminFetch('/v1/admin/audit-logs/actions')) as { actions: string[] }).actions ?? []
+}
+
+export async function getAlertSettings() {
+  return (await adminFetch('/v1/admin/alert-settings')) as AlertSettings
+}
+
+/** An empty channel falls back to DISCORD_ALERT_CHANNEL_ID. */
+export async function putAlertSettings(input: { enabled: boolean; channel_id: string }) {
+  return (await adminFetch('/v1/admin/alert-settings', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled: input.enabled, channel_id: input.channel_id.trim() }),
+  })) as AlertSettings
+}
+
+/** Post a test alert now. A 400 carries the reason it could not. */
+export async function sendTestAlert() {
+  return (await adminFetch('/v1/admin/alert-settings/test', { method: 'POST' })) as { sent: boolean; channel_id: string }
 }

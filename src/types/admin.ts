@@ -51,7 +51,14 @@ export type Page<T> = {
   limit: number
 }
 
-export type TriggerType = 'new_album' | 'new_files' | 'scheduled'
+/** How a rule fires. 'scheduled' and 'digest' run on send_interval; the other
+ *  two are posted by a sync when it finds something new. 'digest' needs a bot
+ *  that knows it (older bots reject it on save). */
+export type TriggerType = 'new_album' | 'new_files' | 'scheduled' | 'digest'
+
+/** How a scheduled rule picks its album. 'rating' weights each album by
+ *  1 + max(rating, 0). Absent on older bots, which always draw uniformly. */
+export type RuleSelection = 'uniform' | 'rating'
 
 /** Narrows a rule to part of the library by folder path. Absent, or mode 'all',
  *  covers every album. A path matches the folder itself and everything under it. */
@@ -69,11 +76,15 @@ export type DeliveryRule = {
   send_interval?: string
   history_size: number
   enabled: boolean
+  /** Scheduled rules only. Missing on a bot that predates weighted selection. */
+  selection?: RuleSelection
   /** Presentation overrides; unset fields inherit the app defaults. */
   message_style?: MessageStyle
   /** Which albums the rule applies to; unset means all of them. */
   album_filter?: AlbumPathFilter
-  /** Computed on read for scheduled rules only; never persisted. */
+  created_at?: string
+  updated_at?: string
+  /** Computed on read for timed rules (scheduled, digest); never persisted. */
   next_run_at?: string
   schedule_description?: string
 }
@@ -179,4 +190,107 @@ export type Job = {
   finished_at?: string
   error?: string
   result?: Record<string, unknown>
+}
+
+// ---------------------------------------------------------------------------
+// Endpoints added in the 2026-12 release. A bot older than that answers them
+// with a plain 404; the pages check ApiError.unsupported and say so instead of
+// failing.
+
+/** GET /v1/admin/schedule/next-runs — validates an interval while it is typed.
+ *  An invalid interval is a 200 with valid:false, not an HTTP error. */
+export type NextRuns = {
+  valid: boolean
+  error: string
+  description: string
+  next_runs: string[]
+}
+
+/** GET /v1/admin/delivery-rules/:id/preview — what the saved rule would do next. */
+export type RulePreview = {
+  rule_id: number
+  trigger_type: TriggerType
+  selection: RuleSelection
+  next_runs: string[]
+  interval_error: string
+  /** Live albums the rule's album filter covers. */
+  albums_in_scope: number
+  /** Of those, how many the next draw may pick (the history window excluded). */
+  eligible_albums: number
+  /** The history window: albums sent most recently, skipped by the next draw. */
+  recent: { album_id: number; album_name: string; last_sent_at: string }[]
+  /** What the next draw could pick, most likely first, at most 20. When nothing
+   *  is eligible this is the fallback pool the bot draws from instead. */
+  candidates: {
+    album_id: number
+    album_name: string
+    positive_rating: number
+    media_count: number
+    probability: number
+  }[]
+}
+
+export type StatsAlbumRow = {
+  album_id: number
+  album_name: string
+  positive_rating: number
+  media_count: number
+  last_sent_at: string | null
+}
+
+export type StatsDay = {
+  /** YYYY-MM-DD in the requested time zone. */
+  date: string
+  new_images: number
+  new_videos: number
+  scheduled_sends: number
+  sync_runs: number
+  failed_runs: number
+}
+
+/** GET /v1/admin/stats */
+export type Stats = {
+  generated_at: string
+  days: number
+  tz: string
+  library: {
+    albums: number
+    missing_albums: number
+    images: number
+    videos: number
+    bytes: number
+    deleted_files: number
+  }
+  /** Grouped by the first segment of the album's source path ("(none)" when it has none). */
+  folders: { path: string; albums: number; images: number; videos: number; bytes: number }[]
+  /** Exactly `days` entries, oldest first, ending today in `tz`. Run counts
+   *  come from task_runs, which keeps 30 days — older days read 0. */
+  daily: StatsDay[]
+  top_rated: StatsAlbumRow[]
+  /** Never-sent albums first. */
+  least_recently_sent: StatsAlbumRow[]
+  /** Album count per send mode. */
+  send_modes: Record<string, number>
+}
+
+/** One privileged action, as recorded by admin_audit_logs. */
+export type AuditLog = {
+  id: number
+  actor: string
+  action: string
+  target_type: string
+  target_id: string
+  metadata: Record<string, unknown> | null
+  created_at: string
+}
+
+/** GET/PUT /v1/admin/alert-settings */
+export type AlertSettings = {
+  enabled: boolean
+  /** The channel alerts go to: the stored one, or the env fallback. */
+  channel_id: string
+  /** Where channel_id came from. 'none' means alerts have nowhere to go. */
+  source: 'settings' | 'env' | 'none'
+  /** DISCORD_ALERT_CHANNEL_ID, what an empty stored channel falls back to. */
+  env_channel_id: string
 }

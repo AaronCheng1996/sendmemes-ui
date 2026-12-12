@@ -5,10 +5,18 @@ const { toasts, removeToast } = useToast()
 </script>
 
 <template>
-  <aside class="toastStack">
-    <article v-for="t in toasts" :key="t.id" class="toast" :class="`toast-${t.kind}`">
+  <!-- Polite for confirmations, assertive for errors: a failed save should
+       interrupt a screen reader, a successful one should not. -->
+  <aside class="toastStack" aria-label="Notifications">
+    <article
+      v-for="t in toasts"
+      :key="t.id"
+      class="toast"
+      :class="`toast-${t.kind}`"
+      :role="t.kind === 'error' ? 'alert' : 'status'"
+    >
       <span>{{ t.text }}</span>
-      <button class="toastClose" @click="removeToast(t.id)">x</button>
+      <button type="button" class="toastClose" aria-label="Dismiss" @click="removeToast(t.id)">×</button>
     </article>
   </aside>
 </template>

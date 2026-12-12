@@ -1,18 +1,114 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
+import ConfirmDialog from './components/ConfirmDialog.vue'
+import RelTime from './components/RelTime.vue'
+import ToastStack from './components/ToastStack.vue'
 import { useConnection } from './composables/useConnection'
 import { useJobs } from './composables/useJobs'
 import { useToast } from './composables/useToast'
-import ToastStack from './components/ToastStack.vue'
+import { NAV, type NavEntry } from './router/nav'
 
 const route = useRoute()
 const { normalizedBase } = useConnection()
 const { pushToast } = useToast()
 const { jobs, running, hasRunning, start: startJobs } = useJobs()
 
+const isLogin = computed(() => route.path === '/login')
+
+// ------------------------------------------------------------------ nav --
+
+function isActive(entry: NavEntry): boolean {
+  const paths = entry.children?.map((c) => c.to) ?? [entry.to]
+  return paths.some((p) => (p === '/' ? route.path === '/' : route.path === p || route.path.startsWith(`${p}/`)))
+}
+
+/** The group the current page belongs to, whose siblings the sub-nav lists. */
+const activeGroup = computed(() => NAV.find((e) => e.children && isActive(e)))
+
+watch(
+  () => route.meta.title,
+  (t) => {
+    document.title = t ? `${t} · SendMemes` : 'SendMemes Console'
+  },
+  { immediate: true },
+)
+
+// ---------------------------------------------------------------- theme --
+
+type ThemeMode = 'dark' | 'light'
+
+function initialTheme(): ThemeMode {
+  const stored = localStorage.getItem('sendmemes_ui_theme')
+  if (stored === 'dark' || stored === 'light') return stored
+  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+}
+
+const theme = ref<ThemeMode>(initialTheme())
+document.documentElement.setAttribute('data-theme', theme.value)
+
+watch(theme, (v) => {
+  localStorage.setItem('sendmemes_ui_theme', v)
+  document.documentElement.setAttribute('data-theme', v)
+})
+
+function toggleTheme() {
+  theme.value = theme.value === 'dark' ? 'light' : 'dark'
+}
+
+// --------------------------------------------------------------- health --
+
+// Re-checked every minute while the console is open, so a bot that goes down
+// shows up in the header without anyone pressing a button. A toast only on
+// the transition, not on every failed probe.
+type Health = 'checking' | 'ok' | 'fail'
+const health = ref<Health>('checking')
+const healthCheckedAt = ref<string | null>(null)
+let healthTimer: ReturnType<typeof setInterval> | null = null
+const HEALTH_MS = 60_000
+
+async function checkHealth(announce = false) {
+  const before = health.value
+  health.value = before === 'ok' || before === 'fail' ? before : 'checking'
+  let ok = false
+  try {
+    const res = await fetch(`${normalizedBase.value}/healthz`)
+    ok = res.ok
+  } catch {
+    ok = false
+  }
+  health.value = ok ? 'ok' : 'fail'
+  healthCheckedAt.value = new Date().toISOString()
+  if (!ok && (before !== 'fail' || announce)) pushToast(`Cannot reach the bot at ${normalizedBase.value}`, 'error')
+  if (ok && before === 'fail') pushToast('The bot is reachable again', 'success')
+  if (ok && announce) pushToast('The bot is reachable', 'success')
+}
+
+const healthLabel = computed(() => ({ checking: 'Checking…', ok: 'Online', fail: 'Offline' })[health.value])
+
+function startShell() {
+  void checkHealth()
+  startJobs()
+  if (healthTimer === null) healthTimer = setInterval(() => void checkHealth(), HEALTH_MS)
+}
+
+onMounted(() => {
+  if (!isLogin.value) startShell()
+})
+
+watch(isLogin, (login) => {
+  if (!login) startShell()
+})
+
+onBeforeUnmount(() => {
+  if (healthTimer !== null) clearInterval(healthTimer)
+})
+
+// ----------------------------------------------------------------- jobs --
+
 const jobsPanelOpen = ref(false)
+const jobsWrap = ref<HTMLElement | null>(null)
 
 function kindLabel(kind: string): string {
   if (kind === 'send_test') return 'Send test'
@@ -21,178 +117,168 @@ function kindLabel(kind: string): string {
   return 'Job'
 }
 
-type ThemeMode = 'dark' | 'light'
-type Health = 'unknown' | 'ok' | 'fail'
-
-const theme = ref<ThemeMode>((localStorage.getItem('sendmemes_ui_theme') as ThemeMode) || 'dark')
-const health = ref<Health>('unknown')
-const checking = ref(false)
-
-const isLogin = computed(() => route.path === '/login')
-
-watch(theme, (v) => {
-  localStorage.setItem('sendmemes_ui_theme', v)
-  document.documentElement.setAttribute('data-theme', v)
-})
-
-onMounted(() => {
-  document.documentElement.setAttribute('data-theme', theme.value)
-  if (!isLogin.value) {
-    checkHealth()
-    startJobs()
-  }
-})
-
-watch(isLogin, (login) => {
-  if (!login) {
-    checkHealth()
-    startJobs()
-  }
-})
-
-async function checkHealth() {
-  checking.value = true
-  try {
-    const res = await fetch(`${normalizedBase.value}/healthz`)
-    health.value = res.ok ? 'ok' : 'fail'
-    if (!res.ok) {
-      pushToast(`Health check failed: ${res.status}`, 'error')
-    }
-  } catch {
-    health.value = 'fail'
-    pushToast('Health check failed: network error', 'error')
-  } finally {
-    checking.value = false
-  }
+function onDocPointer(e: Event) {
+  if (jobsPanelOpen.value && jobsWrap.value && !jobsWrap.value.contains(e.target as Node)) jobsPanelOpen.value = false
 }
 
-function toggleTheme() {
-  theme.value = theme.value === 'dark' ? 'light' : 'dark'
-}
+onMounted(() => document.addEventListener('pointerdown', onDocPointer))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
 </script>
 
 <template>
-  <main class="app" :class="{ appLogin: isLogin }">
-    <template v-if="isLogin">
+  <div v-if="isLogin" class="app appLogin">
+    <main class="loginShell">
       <RouterView />
-    </template>
-    <template v-else>
-      <header class="hero">
-        <div>
-          <h1>SendMemes Console</h1>
-          <p>Admin dashboard</p>
-        </div>
-        <div class="heroActions">
-          <div v-if="jobs.length" class="jobsWrap">
-            <button type="button" class="btnCompact jobsBtn" @click="jobsPanelOpen = !jobsPanelOpen">
-              <span v-if="hasRunning" class="jobsSpinner" aria-hidden="true"></span>
+    </main>
+  </div>
+  <template v-else>
+    <a class="skipLink" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbarInner">
+        <RouterLink to="/" class="brand" aria-label="SendMemes console, overview">
+          <span class="brandMark" aria-hidden="true">
+            <svg viewBox="0 0 20 20"><path d="M3 4.5A2.5 2.5 0 015.5 2h9A2.5 2.5 0 0117 4.5v7a2.5 2.5 0 01-2.5 2.5H9l-4 3.5V14h0a2 2 0 01-2-2zM6.5 6.5a1.2 1.2 0 102.4 0 1.2 1.2 0 00-2.4 0zm4.6 0a1.2 1.2 0 102.4 0 1.2 1.2 0 00-2.4 0zM6.6 9.6c.9 1.4 2 2 3.4 2s2.5-.6 3.4-2z" /></svg>
+          </span>
+          <span>SendMemes</span>
+          <span class="brandSub">console</span>
+        </RouterLink>
+
+        <nav class="mainNav" aria-label="Main">
+          <template v-for="entry in NAV" :key="entry.to">
+            <div v-if="entry.children" class="navGroup">
+              <RouterLink :to="entry.to" class="navItem" :class="{ active: isActive(entry) }" :aria-current="isActive(entry) ? 'page' : undefined">
+                <svg class="navIcon" viewBox="0 0 20 20" aria-hidden="true" v-html="entry.icon"></svg>
+                <span>{{ entry.label }}</span>
+                <svg class="navCaret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </RouterLink>
+              <div class="navMenu">
+                <RouterLink v-for="c in entry.children" :key="c.to" :to="c.to" class="navMenuItem" :class="{ current: route.path === c.to }">
+                  {{ c.label }}
+                </RouterLink>
+              </div>
+            </div>
+            <RouterLink v-else :to="entry.to" class="navItem" :class="{ active: isActive(entry) }" :aria-current="isActive(entry) ? 'page' : undefined">
+              <svg class="navIcon" viewBox="0 0 20 20" aria-hidden="true" v-html="entry.icon"></svg>
+              <span>{{ entry.label }}</span>
+            </RouterLink>
+          </template>
+        </nav>
+
+        <div class="topbarActions">
+          <div v-if="jobs.length" ref="jobsWrap" class="jobsWrap">
+            <button
+              type="button"
+              class="btnCompact btnGhost"
+              :aria-expanded="jobsPanelOpen"
+              aria-controls="jobsPanel"
+              @click="jobsPanelOpen = !jobsPanelOpen"
+            >
+              <span v-if="hasRunning" class="btnSpinner" aria-hidden="true"></span>
               {{ hasRunning ? `Running ${running.length}` : 'Jobs' }}
             </button>
-            <div v-if="jobsPanelOpen" class="panel jobsPanel">
+            <div v-if="jobsPanelOpen" id="jobsPanel" class="jobsPanel">
               <p class="jobsPanelTitle">Background jobs</p>
               <ul class="jobsList">
                 <li v-for="j in jobs.slice(0, 8)" :key="j.id" class="jobsItem">
-                  <span class="jobsDot" :class="`job-${j.status}`" aria-hidden="true"></span>
-                  <span class="jobsItemLabel">{{ kindLabel(j.kind) }} — {{ j.label || '—' }}</span>
+                  <span class="dot" :class="`dot-${j.status}`" aria-hidden="true"></span>
+                  <span class="jobsItemLabel" :title="j.error || undefined">{{ kindLabel(j.kind) }} — {{ j.label || '—' }}</span>
                   <span class="jobsItemStatus">{{ j.status }}</span>
+                  <RelTime class="jobsItemTime" :value="j.finished_at || j.started_at" />
                 </li>
               </ul>
             </div>
           </div>
-          <button type="button" class="btnCompact" :disabled="checking" @click="checkHealth">
-            {{ checking ? 'Checking...' : 'Check API' }}
+          <button
+            type="button"
+            class="btnCompact btnGhost statusChip"
+            :aria-label="`API ${healthLabel}`"
+            :title="healthCheckedAt ? `API ${normalizedBase} — last checked ${new Date(healthCheckedAt).toLocaleTimeString()}. Click to check again.` : 'Checking the API…'"
+            @click="checkHealth(true)"
+          >
+            <span class="dot" :class="`dot-${health}`" aria-hidden="true"></span>
+            <span>{{ healthLabel }}</span>
           </button>
-          <span class="healthPill" :class="`health-${health}`">{{ health }}</span>
-          <button type="button" class="btnCompact" @click="toggleTheme">Theme: {{ theme }}</button>
+          <button
+            type="button"
+            class="btnCompact btnIcon btnGhost"
+            :aria-label="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+            :title="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+            @click="toggleTheme"
+          >
+            <svg v-if="theme === 'dark'" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M10 1.8v2.1M10 16.1v2.1M18.2 10h-2.1M3.9 10H1.8M15.8 4.2l-1.5 1.5M5.7 14.3l-1.5 1.5M15.8 15.8l-1.5-1.5M5.7 5.7L4.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+            <svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.6A7 7 0 017.4 3.5a7 7 0 109.1 9.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
+          </button>
         </div>
-      </header>
+      </div>
+    </header>
 
-      <nav class="tabs routeTabs">
-        <RouterLink to="/" class="tabLink" :class="{ active: route.path === '/' }">
-          <svg class="tabIcon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v6H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 11h6v6H3z" /></svg>
-          <span>Overview</span>
-        </RouterLink>
-
-        <!-- Images lives under Albums: it is the same library seen a level down,
-             and two sibling tabs implied they were separate things. -->
-        <div class="tabLink tabMenu" :class="{ active: route.path === '/albums' || route.path === '/images' }">
-          <RouterLink to="/albums" class="tabMenuHead">
-            <svg class="tabIcon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v10H3zm2 8l3-4 2.5 3L13 8l2 3v1H5z" /><circle cx="7" cy="7" r="1.4" /></svg>
-            <span>Albums</span>
-            <svg class="tabCaret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          </RouterLink>
-          <div class="tabMenuList">
-            <RouterLink to="/albums" class="tabMenuItem" :class="{ current: route.path === '/albums' }">Albums</RouterLink>
-            <RouterLink to="/images" class="tabMenuItem" :class="{ current: route.path === '/images' }">Images</RouterLink>
-          </div>
-        </div>
-
-        <RouterLink to="/schedule" class="tabLink" :class="{ active: route.path === '/schedule' }">
-          <svg class="tabIcon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v13H4zm0 4h12" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M7 2v3M13 2v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="8" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /></svg>
-          <span>Schedule</span>
-        </RouterLink>
-
-        <RouterLink to="/activity" class="tabLink" :class="{ active: route.path === '/activity' }">
-          <svg class="tabIcon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 11h3l2.5-6 3 12 2.5-6H18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          <span>Activity</span>
-        </RouterLink>
-
-        <RouterLink to="/logs" class="tabLink" :class="{ active: route.path === '/logs' }">
-          <svg class="tabIcon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9l3 3v11H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M7 9h6M7 12h6M7 6h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-          <span>Logs</span>
-        </RouterLink>
-
-        <RouterLink to="/settings" class="tabLink" :class="{ active: route.path === '/settings' }">
-          <svg class="tabIcon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M10 2.4v2M10 15.6v2M17.6 10h-2M4.4 10h-2M15.4 4.6l-1.4 1.4M6 14l-1.4 1.4M15.4 15.4L14 14M6 6L4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
-          <span>Settings</span>
+    <main id="main" class="app" tabindex="-1">
+      <nav v-if="activeGroup" class="subnav" :aria-label="`${activeGroup.label} sections`">
+        <RouterLink
+          v-for="c in activeGroup.children"
+          :key="c.to"
+          :to="c.to"
+          class="subnavItem"
+          :class="{ current: route.path === c.to }"
+          :aria-current="route.path === c.to ? 'page' : undefined"
+        >
+          {{ c.label }}
         </RouterLink>
       </nav>
       <RouterView />
-    </template>
-    <ToastStack />
-  </main>
+    </main>
+  </template>
+  <ToastStack />
+  <ConfirmDialog />
 </template>
 
 <style scoped>
+.skipLink {
+  position: absolute;
+  left: var(--sp-4);
+  top: calc(-1 * var(--sp-9));
+  z-index: 60;
+  padding: var(--sp-3) var(--sp-5);
+  border-radius: var(--radius-sm);
+  background: var(--surface-solid);
+  color: var(--text-strong);
+}
+
+.skipLink:focus-visible {
+  top: var(--sp-3);
+}
+
+main:focus {
+  outline: none;
+}
+
+.statusChip {
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
 .jobsWrap {
   position: relative;
-}
-
-.jobsBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.jobsSpinner {
-  width: 0.8rem;
-  height: 0.8rem;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: jobsSpin 0.7s linear infinite;
-}
-
-@keyframes jobsSpin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .jobsPanel {
   position: absolute;
   right: 0;
-  top: calc(100% + 0.4rem);
-  z-index: 20;
-  width: 20rem;
-  max-width: 80vw;
-  margin-bottom: 0;
+  top: calc(100% + var(--sp-2));
+  z-index: 50;
+  width: 22rem;
+  max-width: calc(100vw - 2 * var(--sp-5));
+  padding: var(--sp-5);
+  background: var(--surface-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
 }
 
 .jobsPanelTitle {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--sp-3);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: var(--fs-md);
 }
 
 .jobsList {
@@ -201,7 +287,7 @@ function toggleTheme() {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--sp-2);
   max-height: 16rem;
   overflow-y: auto;
 }
@@ -209,39 +295,31 @@ function toggleTheme() {
 .jobsItem {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.82rem;
+  gap: var(--sp-3);
+  font-size: var(--fs-sm);
 }
 
 .jobsItemLabel {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .jobsItemStatus {
-  opacity: 0.7;
+  color: var(--text-muted);
   text-transform: capitalize;
 }
 
-.jobsDot {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  flex: none;
-  background: #8aa0c8;
+.jobsItemTime {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
 }
 
-.jobsDot.job-running {
-  background: #5390ff;
-}
-
-.jobsDot.job-succeeded {
-  background: #3ec18b;
-}
-
-.jobsDot.job-failed {
-  background: #ff6b6b;
+@media (max-width: 720px) {
+  .statusChip span:last-child {
+    display: none;
+  }
 }
 </style>

@@ -154,7 +154,7 @@ async function refresh() {
 }
 
 async function onCreate() {
-  await createRule({ ...draft.value, message_style: draftToStyle(draft.value), album_filter: draftToFilter(draft.value) })
+  await createRule({ ...draft.value, selection: 'uniform', message_style: draftToStyle(draft.value), album_filter: draftToFilter(draft.value) })
   createOpen.value = false
   draft.value = blankDraft()
   await refresh()
@@ -174,7 +174,7 @@ function editingRule(): DeliveryRule | undefined {
 }
 
 async function onUpdate(id: number) {
-  await updateRule(id, { ...editDraft.value, message_style: draftToStyle(editDraft.value), album_filter: draftToFilter(editDraft.value) })
+  await updateRule(id, { ...editDraft.value, selection: editingRule()?.selection ?? 'uniform', message_style: draftToStyle(editDraft.value), album_filter: draftToFilter(editDraft.value) })
   editingId.value = null
   await refresh()
   pushToast('Rule updated', 'success')
@@ -196,6 +196,7 @@ async function onToggle(r: DeliveryRule) {
   await updateRule(r.id, {
     ...toDraft(r),
     enabled: !r.enabled,
+    selection: r.selection ?? 'uniform',
     message_style: draftToStyle(toDraft(r)),
     album_filter: draftToFilter(toDraft(r)),
   })
