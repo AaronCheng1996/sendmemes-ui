@@ -29,6 +29,7 @@ const ACTION_LABELS: Record<string, string> = {
   'sync.settings_update': 'Changed the sync interval',
   'settings.message_defaults': 'Changed message defaults',
   'settings.ingest_key': 'Changed the run ingest key',
+  'settings.alerts': 'Changed failure alerts',
 }
 
 const TARGET_LABELS: Record<string, string> = {
@@ -38,7 +39,7 @@ const TARGET_LABELS: Record<string, string> = {
   schedule: 'Scheduled sends',
   sync: 'Syncs',
   app_settings: 'Settings',
-  settings: 'Keys',
+  settings: 'Keys and alerts',
 }
 
 const route = useRoute()

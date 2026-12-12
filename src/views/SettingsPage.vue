@@ -1,19 +1,29 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { useConnection } from '../composables/useConnection'
 import { useJobs } from '../composables/useJobs'
 import { useToast } from '../composables/useToast'
 import {
+  errorMessage,
+  getAlertSettings,
   getIngestKeyStatus,
   getSyncSettings,
+  isUnsupported,
+  putAlertSettings,
   putIngestKey,
   putMessageDefaults,
   putSyncSettings,
+  sendTestAlert,
   triggerSyncNow,
 } from '../services/adminApi'
+import PageHeader from '../components/PageHeader.vue'
 import PlaceholderHint from '../components/PlaceholderHint.vue'
+import StateBlock from '../components/StateBlock.vue'
+import ToggleSwitch from '../components/ToggleSwitch.vue'
+import type { AlertSettings } from '../types/admin'
+import { isSnowflake } from '../utils/rules'
 
 const router = useRouter()
 const { pushToast } = useToast()
@@ -182,15 +192,88 @@ async function saveMessageDefaults() {
   }
 }
 
+// ---------------------------------------------------------------- alerts --
+
+// Failure alerts: a stored channel, or DISCORD_ALERT_CHANNEL_ID when the
+// stored one is empty. An older bot has no endpoint, and the card says so.
+const alerts = ref<AlertSettings | null>(null)
+const alertsState = ref<'loading' | 'ready' | 'error' | 'unsupported'>('loading')
+const alertsError = ref('')
+const alertEnabled = ref(false)
+const alertChannel = ref('')
+const alertBusy = ref(false)
+
+/** The stored channel only: when it came from env, the field stays empty so
+ *  saving does not pin the env value into the database. */
+function storedChannel(a: AlertSettings) {
+  return a.source === 'settings' ? a.channel_id : ''
+}
+
+async function loadAlerts() {
+  try {
+    const a = await getAlertSettings()
+    alerts.value = a
+    alertEnabled.value = a.enabled
+    alertChannel.value = storedChannel(a)
+    alertsState.value = 'ready'
+  } catch (e) {
+    if (isUnsupported(e)) alertsState.value = 'unsupported'
+    else {
+      alertsError.value = errorMessage(e)
+      alertsState.value = 'error'
+    }
+  }
+}
+
+const alertChannelInvalid = computed(() => alertChannel.value.trim() !== '' && !isSnowflake(alertChannel.value.trim()))
+const alertsDirty = computed(
+  () =>
+    alerts.value !== null &&
+    (alertEnabled.value !== alerts.value.enabled || alertChannel.value.trim() !== storedChannel(alerts.value)),
+)
+/** Where alerts would go with the form as it stands. */
+const alertTarget = computed(() => alertChannel.value.trim() || alerts.value?.env_channel_id || '')
+
+async function saveAlerts() {
+  if (alertChannelInvalid.value) return
+  alertBusy.value = true
+  try {
+    const a = await putAlertSettings({ enabled: alertEnabled.value, channel_id: alertChannel.value })
+    alerts.value = a
+    alertEnabled.value = a.enabled
+    alertChannel.value = storedChannel(a)
+    pushToast(a.enabled ? 'Failure alerts are on' : 'Failure alerts are off', 'success')
+  } catch (e) {
+    pushToast(errorMessage(e), 'error')
+  } finally {
+    alertBusy.value = false
+  }
+}
+
+async function testAlert() {
+  alertBusy.value = true
+  try {
+    const r = await sendTestAlert()
+    pushToast(r.sent ? `Test alert posted to #${r.channel_id}` : 'The bot did not post the test alert', r.sent ? 'success' : 'error')
+  } catch (e) {
+    pushToast(errorMessage(e), 'error')
+  } finally {
+    alertBusy.value = false
+  }
+}
+
 onMounted(() => {
   loadSync()
   loadIngestStatus()
+  loadAlerts()
 })
 </script>
 
 <template>
+  <PageHeader title="Settings" description="How this console reaches the bot, and the bot-wide settings it can change." />
+
   <section class="panel settingsSection">
-    <h2>Settings</h2>
+    <h2 class="panelTitle">Connection</h2>
     <p class="muted">
       API base is stored in this browser. The admin key is kept in <strong>session storage</strong> only (cleared when you close the tab).
     </p>
@@ -212,7 +295,7 @@ onMounted(() => {
   </section>
 
   <section class="panel settingsSection">
-    <h3 class="subheading">Sync</h3>
+    <h2 class="panelTitle">Sync</h2>
     <p class="muted">How often the bot reconciles the media source into the database, plus an on-demand run.</p>
 
     <label class="settingsField">
@@ -227,7 +310,64 @@ onMounted(() => {
   </section>
 
   <section class="panel settingsSection">
-    <h3 class="subheading">Logs</h3>
+    <div class="panelHeader">
+      <h2 class="panelTitle">Failure alerts</h2>
+      <span v-if="alertsState === 'ready' && alerts" class="badge" :class="alerts.enabled && alerts.source !== 'none' ? 'badgeOk' : 'badgeMuted'">
+        {{ alerts.enabled ? (alerts.source === 'none' ? 'on, no channel' : 'on') : 'off' }}
+      </span>
+      <p class="panelDesc">
+        Posts a short note to a Discord channel when a run fails — a sync, a scheduled send, or a client reporting to
+        <code>/v1/runs</code> — and another when it recovers. At most one alert per task every 6 hours.
+      </p>
+    </div>
+
+    <StateBlock v-if="alertsState === 'loading'" kind="loading" compact message="Loading alert settings…" />
+    <StateBlock v-else-if="alertsState === 'unsupported'" kind="unsupported" compact title="Needs a newer bot">
+      This bot version has no failure alerts (<code>/v1/admin/alert-settings</code>). Update the bot to turn them on here.
+    </StateBlock>
+    <StateBlock v-else-if="alertsState === 'error'" kind="error" compact title="Could not load alert settings" :message="alertsError" @retry="loadAlerts" />
+
+    <form v-else class="alertsForm" @submit.prevent="saveAlerts">
+      <ToggleSwitch v-model="alertEnabled" label="Post an alert when a run fails" :disabled="alertBusy" />
+
+      <label class="settingsField">
+        <span>Alert channel ID <span class="fieldOptional">(optional)</span></span>
+        <input
+          v-model="alertChannel"
+          inputmode="numeric"
+          autocomplete="off"
+          :aria-invalid="alertChannelInvalid || undefined"
+          :placeholder="alerts?.env_channel_id ? `Empty: ${alerts.env_channel_id} from DISCORD_ALERT_CHANNEL_ID` : 'Discord channel ID'"
+        />
+        <span v-if="alertChannelInvalid" class="fieldError">A channel ID is a number of 15 to 21 digits.</span>
+        <span v-else-if="alertChannel.trim()" class="fieldHint">Alerts go to this channel.</span>
+        <span v-else-if="alerts?.env_channel_id" class="fieldHint">
+          Empty: alerts go to <span class="mono">{{ alerts.env_channel_id }}</span>, set by DISCORD_ALERT_CHANNEL_ID on the bot.
+        </span>
+        <span v-else class="fieldHint">No channel here and none in the bot's environment.</span>
+      </label>
+
+      <p v-if="alertEnabled && !alertTarget" class="notice noticeWarn">
+        Alerts are on but have nowhere to go: enter a channel, or set DISCORD_ALERT_CHANNEL_ID on the bot.
+      </p>
+
+      <div class="row">
+        <button type="submit" class="btnCompact btnPrimary" :disabled="alertBusy || !alertsDirty || alertChannelInvalid">Save alerts</button>
+        <button
+          type="button"
+          class="btnCompact"
+          :disabled="alertBusy || alertsDirty || !alerts?.channel_id"
+          :title="alertsDirty ? 'Save first: the test uses the saved settings' : 'Post a test alert to the saved channel'"
+          @click="testAlert"
+        >
+          Send test alert
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel settingsSection">
+    <h2 class="panelTitle">Logs</h2>
     <p class="muted">
       External clients report their runs to <code>POST {{ normalizedBase }}/v1/runs</code> and appear on the
       <RouterLink to="/logs">Logs</RouterLink> page beside the bot's own. Runs are kept for 30 days.
@@ -262,7 +402,7 @@ onMounted(() => {
   </section>
 
   <section class="panel settingsSection">
-    <h3 class="subheading">Message defaults</h3>
+    <h2 class="panelTitle">Message defaults</h2>
     <p class="muted">
       The bottom layer of message presentation. Delivery rules override these per field,
       and an album's own config overrides both.
@@ -295,7 +435,7 @@ onMounted(() => {
   </section>
 
   <section class="panel settingsSection">
-    <h3 class="subheading">Session key</h3>
+    <h2 class="panelTitle">Session key</h2>
     <p v-if="adminKey" class="muted">A key is loaded for this session. Enter a new value below to replace it.</p>
     <p v-else class="muted">No key in session — sign in again from the login page.</p>
 
@@ -330,7 +470,17 @@ onMounted(() => {
 
 /* Each area is its own panel, so the boundaries are visible rather than implied
    by a heading. */
-.settingsSection h3.subheading {
-  margin-top: 0;
+.settingsSection > .panelTitle {
+  margin-bottom: var(--sp-2);
+}
+
+.alertsForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.alertsForm .settingsField {
+  margin-bottom: 0;
 }
 </style>
