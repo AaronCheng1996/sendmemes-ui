@@ -10,6 +10,7 @@ import type {
   Job,
   MessageStyle,
   NextRuns,
+  Overview,
   Page,
   RulePreview,
   RuleSelection,
@@ -382,6 +383,12 @@ export async function testRule(id: number, albumId?: number) {
 export async function getStats(days: number, tz: string) {
   const sp = new URLSearchParams({ days: String(days), tz })
   return (await adminFetch(`/v1/admin/stats?${sp}`)) as Stats
+}
+
+/** Everything the Overview page shows, in one request. `tz` decides where
+ *  "today" ends; the bot rejects a zone it does not know with a 400. */
+export async function getOverview(tz: string) {
+  return (await adminFetch(`/v1/admin/overview?${new URLSearchParams({ tz })}`)) as Overview
 }
 
 export type AuditLogListParams = {

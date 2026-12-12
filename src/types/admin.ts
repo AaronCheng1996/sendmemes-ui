@@ -294,3 +294,66 @@ export type AlertSettings = {
   /** DISCORD_ALERT_CHANNEL_ID, what an empty stored channel falls back to. */
   env_channel_id: string
 }
+
+/** done/failed/running come from a run that started today; upcoming is a fire
+ *  time still to come before midnight. */
+export type TodayState = 'done' | 'failed' | 'running' | 'upcoming'
+
+/** One send on the Overview's today timeline. */
+export type TodayItem = {
+  at: string
+  state: TodayState
+  /** 0 when a run matches no rule, e.g. a manual send to a channel no rule owns. */
+  rule_id: number
+  rule_name: string
+  trigger_type: 'scheduled' | 'digest'
+  channel_id: string
+  /** The album a scheduled send picked, once it got that far. */
+  album_name?: string
+  run_id?: number
+  summary?: string
+}
+
+/** GET /v1/admin/overview — the Overview page in one request. */
+export type Overview = {
+  generated_at: string
+  tz: string
+  /** Oldest first: today's runs (at most 48, the newest), then today's
+   *  remaining fire times (at most 48, the soonest). */
+  today: TodayItem[]
+  /** Runs of today left out of `today`, the oldest ones. */
+  today_earlier: number
+  /** Fire times of today past the cap. */
+  today_more: number
+  /** The first fire from midnight on; null when no timed rule is enabled. */
+  next_after_today: TodayItem | null
+  /** The albums the soonest scheduled send most likely picks, most likely
+   *  first. `rule_id` says which rule's send that is. */
+  next_likely: {
+    rule_id: number
+    album_id: number
+    album_name: string
+    positive_rating: number
+    media_count: number
+    probability: number
+  }[]
+  /** Newest failed runs of the last 7 days, any source, at most 5. */
+  failures: { id: number; source: string; task: string; summary: string; error: string; started_at: string }[]
+  failed_24h: number
+  failed_7d: number
+  health: {
+    database_status: string
+    discord_connected: boolean
+    discord_user: string
+    last_sync_at: string | null
+    /** The newest sync run's status; empty when only a sync event was found. */
+    last_sync_status: '' | TaskRunStatus
+    sync_interval: string
+    alerts_enabled: boolean
+    alerts_channel_set: boolean
+  }
+  library: { albums: number; images: number; videos: number; new_today: number }
+  /** The last 7 days, oldest first, ending today in `tz`. */
+  daily: { date: string; scheduled_sends: number; new_files: number; failed_runs: number }[]
+  recent_events: SyncEvent[]
+}

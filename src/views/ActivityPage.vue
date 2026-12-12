@@ -3,26 +3,11 @@ import { onMounted, ref, watch } from 'vue'
 
 import MediaStrip from '../components/MediaStrip.vue'
 import Pagination from '../components/Pagination.vue'
-import type { Image, SyncEvent, SyncEventType } from '../types/admin'
+import type { Image, SyncEvent } from '../types/admin'
 import { listSyncEventMedia, listSyncEvents } from '../services/adminApi'
 import { useAsyncTask } from '../composables/useAsyncTask'
+import { eventStyle } from '../utils/events'
 import { formatAbsolute, formatRelative } from '../utils/time'
-
-// How each event type is labelled and coloured. Additions use the two existing
-// badge colours; removals borrow the danger palette, renames the accent one.
-const EVENT_STYLES: Record<SyncEventType, { label: string; cls: string }> = {
-  album_created: { label: 'New album', cls: 'eventCreated' },
-  files_added: { label: 'New files', cls: 'eventAdded' },
-  album_renamed: { label: 'Renamed', cls: 'eventRenamed' },
-  album_missing: { label: 'Folder removed', cls: 'eventRemoved' },
-  files_removed: { label: 'Files removed', cls: 'eventRemoved' },
-}
-
-const FALLBACK_STYLE = { label: 'Changed', cls: 'eventAdded' }
-
-function eventStyle(t: SyncEventType) {
-  return EVENT_STYLES[t] ?? FALLBACK_STYLE
-}
 
 // Removals fill the same two count columns as additions; the badge says which
 // direction they run in, so the numbers do not need their own columns.

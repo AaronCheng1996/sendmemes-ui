@@ -1888,33 +1888,6 @@ a.statCard:hover {
 }
 
 /* A plain list with hairlines between items, used in the overview panels. */
-/* The Overview's upcoming-rule and recent-activity rows. */
-.scheduleItem,
-.activityItem {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  flex-wrap: wrap;
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-}
-
-.scheduleItemName,
-.activityItemAlbum {
-  font-weight: 600;
-  color: var(--text-strong);
-}
-
-.scheduleItemNext {
-  color: var(--text-muted);
-  font-size: var(--fs-md);
-}
-
-.activityItemTime {
-  margin-left: auto;
-}
-
 .itemList {
   list-style: none;
   margin: 0;

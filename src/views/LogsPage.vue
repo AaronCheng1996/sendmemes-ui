@@ -16,10 +16,11 @@ const total = ref(0)
 const offset = ref(0)
 const limit = usePageSize('sendmemes_ui_runs_page_size', 20)
 
-const sourceFilter = ref('')
-// ?status=failed is how Stats links to the failures.
-const initialStatus = useRoute().query.status
-const statusFilter = ref(typeof initialStatus === 'string' ? initialStatus : '')
+// ?status=failed is how Stats links to the failures; the Overview adds
+// ?source= to land on the failures of one kind.
+const query = useRoute().query
+const sourceFilter = ref(typeof query.source === 'string' ? query.source : '')
+const statusFilter = ref(typeof query.status === 'string' ? query.status : '')
 
 // Which rows are expanded. One run is one line until someone asks for the rest,
 // which is the whole point of the page.
