@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import type { Image } from '../types/admin'
-import { createImage, deleteImage, listImages, updateImage } from '../services/adminApi'
+import { createImage, deleteImage, errorMessage, listImages, resetImageTextFor, updateImage } from '../services/adminApi'
 import { useAsyncTask } from '../composables/useAsyncTask'
 import { useToast } from '../composables/useToast'
 import { usePageSize } from '../composables/usePageSize'
 import { usePreviewSize } from '../composables/usePreviewSize'
+import BatchBar from '../components/BatchBar.vue'
 import ImageTextEditor from '../components/ImageTextEditor.vue'
 import Pagination from '../components/Pagination.vue'
 import ThumbPreview from '../components/ThumbPreview.vue'
+import { useConfirm } from '../composables/useConfirm'
 import { formatAbsolute } from '../utils/time'
 
 const route = useRoute()
 const router = useRouter()
 const { pushToast } = useToast()
 const { busy, runTask } = useAsyncTask()
+const { confirm } = useConfirm()
 const images = ref<Image[]>([])
 const total = ref(0)
 const offset = ref(0)
@@ -169,6 +172,61 @@ function openCreate() {
   createOpen.value = true
 }
 
+// ------------------------------------------------------------ selection --
+
+// Ticked rows by id, with their kind: only pictures have text to read again.
+// Kept across pages, so a selection can span several of them.
+const selected = ref<Map<number, string>>(new Map())
+const pageIds = computed(() => images.value.map((i) => i.id))
+const pageSelected = computed(() => pageIds.value.filter((id) => selected.value.has(id)).length)
+const allOnPage = computed(() => pageIds.value.length > 0 && pageSelected.value === pageIds.value.length)
+const offPage = computed(() => selected.value.size - pageSelected.value)
+const selectedPictures = computed(() => [...selected.value].filter(([, kind]) => kind !== 'video').map(([id]) => id))
+
+function toggleRow(img: Image) {
+  const next = new Map(selected.value)
+  if (!next.delete(img.id)) next.set(img.id, img.kind)
+  selected.value = next
+}
+
+function togglePage() {
+  const next = new Map(selected.value)
+  if (allOnPage.value) {
+    for (const img of images.value) next.delete(img.id)
+  } else {
+    for (const img of images.value) next.set(img.id, img.kind)
+  }
+  selected.value = next
+}
+
+function clearSelection() {
+  selected.value = new Map()
+}
+
+async function onReadAgain() {
+  const ids = selectedPictures.value
+  if (!ids.length) return
+  const ok = await confirm({
+    title: `Read ${ids.length} picture${ids.length === 1 ? '' : 's'} again?`,
+    message: 'Their text is cleared and the reader goes over them again on its next round. Text someone corrected by hand is kept.',
+    confirmLabel: 'Read again',
+  })
+  if (!ok) return
+  try {
+    const res = await resetImageTextFor(ids)
+    pushToast(
+      res.reset
+        ? `${res.reset} picture${res.reset === 1 ? '' : 's'} queued to be read again`
+        : 'Nothing to redo — none of them had been read yet, or their text was corrected by hand',
+      res.reset ? 'success' : 'info',
+    )
+    clearSelection()
+    expanded.value = new Set()
+  } catch (e) {
+    pushToast(errorMessage(e), 'error')
+  }
+}
+
 watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, includeDeleted], () => {
   runTask(refresh)
 }, { immediate: true })
@@ -219,7 +277,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
     <p class="muted tableHint">
       Album ID limits rows to one album; filter and sort apply to <strong>all matching rows</strong> before pagination.
       Files a sync no longer finds are hidden unless <strong>Show deleted</strong> is on.
-      Open a picture's ID to see the text read off it and correct it.
+      Open a picture's ID to see the text read off it and correct it. Tick pictures, on any page, to have their text read again.
     </p>
 
     <div class="progressBar" :class="{ progressBarActive: busy }" role="progressbar" aria-label="Working" :aria-busy="busy"></div>
@@ -236,6 +294,16 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
     <table class="tableResponsive">
       <thead>
         <tr>
+          <th class="colCheck">
+            <input
+              type="checkbox"
+              :checked="allOnPage"
+              :indeterminate="pageSelected > 0 && !allOnPage"
+              :disabled="!images.length"
+              aria-label="Select every row on this page"
+              @change="togglePage"
+            />
+          </th>
           <th class="sortable" @click="toggleSort('id')">ID {{ sortLabel('id') }}</th>
           <th v-if="previewSize !== 'off'">Preview</th>
           <th class="sortable" @click="toggleSort('url')">URL {{ sortLabel('url') }}</th>
@@ -249,7 +317,10 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
       </thead>
       <tbody>
         <template v-for="img in images" :key="img.id">
-        <tr :class="{ rowOpen: expanded.has(img.id) }">
+        <tr :class="{ rowOpen: expanded.has(img.id), rowSelected: selected.has(img.id) }">
+          <td class="colCheck" data-label="Select">
+            <input type="checkbox" :checked="selected.has(img.id)" :aria-label="`Select ${img.url}`" @change="toggleRow(img)" />
+          </td>
           <td data-label="ID">
             <button
               v-if="hasDetail(img)"
@@ -328,13 +399,25 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
           </td>
         </tr>
         <tr v-if="expanded.has(img.id) && hasDetail(img)" :id="`image-${img.id}-detail`" :key="`${img.id}-detail`" class="rowDetail">
-          <td :colspan="previewSize !== 'off' ? 9 : 8">
+          <td :colspan="previewSize !== 'off' ? 10 : 9">
             <ImageTextEditor :image="img" />
           </td>
         </tr>
         </template>
       </tbody>
     </table>
+
+    <BatchBar v-if="selected.size" :count="selected.size" :noun="['row', 'rows']" :off-page="offPage" @clear="clearSelection">
+      <button
+        type="button"
+        class="btnCompact"
+        :disabled="busy || !selectedPictures.length"
+        :title="selectedPictures.length ? 'Clear the text read off these pictures and read them again' : 'Videos have no text to read'"
+        @click="runTask(onReadAgain)"
+      >
+        Read text again ({{ selectedPictures.length }})
+      </button>
+    </BatchBar>
 
     <Pagination
       :total="total"

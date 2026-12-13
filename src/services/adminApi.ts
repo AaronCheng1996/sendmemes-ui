@@ -2,6 +2,7 @@ import { useConnection } from '../composables/useConnection'
 import type {
   AlertSettings,
   Album,
+  AlbumBatchChange,
   AlbumPathFilter,
   AlbumSendMode,
   AuditLog,
@@ -154,6 +155,15 @@ export async function updateAlbum(id: number, input: { name: string; send_mode: 
   })
 }
 
+/** Lay one change over many albums. The bot checks every album before it
+ *  writes any, so a rejected batch has changed nothing. */
+export async function updateAlbumsBatch(ids: number[], change: AlbumBatchChange) {
+  return (await adminFetch('/v1/admin/albums/batch', {
+    method: 'PATCH',
+    body: JSON.stringify({ ids, ...change }),
+  })) as { updated: number; albums: Album[] }
+}
+
 /**
  * Queue a one-off preview send as a background job; empty channel falls back to
  * the first enabled scheduled rule. Returns the created (running) job.
@@ -233,6 +243,8 @@ export type DeliveryRuleInput = {
   /** Always sent: PATCH replaces the whole rule, and a bot that knows the field
    *  reads a missing one as 'uniform'. An older bot ignores it. */
   selection: RuleSelection
+  /** Always sent, for the same reason; '' lets each album post in its own mode. */
+  send_mode: AlbumSendMode | ''
   message_style: MessageStyle
   /** Which albums the rule covers; omit or send {mode:'all'} for every album. */
   album_filter: AlbumPathFilter
@@ -446,6 +458,14 @@ export async function resetImageText(scope: ImageTextResetScope) {
   return (await adminFetch('/v1/admin/image-text/reset', {
     method: 'POST',
     body: JSON.stringify({ scope }),
+  })) as { reset: number }
+}
+
+/** Have the reader go over these pictures again. Text a person corrected is kept. */
+export async function resetImageTextFor(imageIds: number[]) {
+  return (await adminFetch('/v1/admin/image-text/reset', {
+    method: 'POST',
+    body: JSON.stringify({ image_ids: imageIds }),
   })) as { reset: number }
 }
 

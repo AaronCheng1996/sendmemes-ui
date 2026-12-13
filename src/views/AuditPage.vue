@@ -15,6 +15,7 @@ import type { AuditLog } from '../types/admin'
 const ACTION_LABELS: Record<string, string> = {
   'album.create': 'Created an album',
   'album.update': 'Edited an album',
+  'album.batch_update': 'Edited several albums at once',
   'album.delete': 'Deleted an album',
   'album.send_test': 'Test-sent an album',
   'image.create': 'Added an image',
@@ -168,6 +169,11 @@ function targetOf(row: AuditLog): Target {
         to: row.action === 'rule.delete' ? undefined : `/schedule/${id}`,
       }
     case 'album':
+      if (row.action === 'album.batch_update') {
+        // One entry for the whole batch: its target id lists every album.
+        const n = Number(metaString(row, 'count')) || id.split(',').filter(Boolean).length
+        return { label: `${n} album${n === 1 ? '' : 's'}`, detail: '', to: '/albums' }
+      }
       return {
         label: `Album #${id}`,
         detail: metaString(row, 'name') || metaString(row, 'album_name'),

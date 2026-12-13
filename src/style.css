@@ -702,6 +702,26 @@ textarea:focus {
   background: var(--row-hover);
 }
 
+/* A ticked row in a table that supports batch actions. */
+.rowSelected {
+  background: var(--accent-soft);
+}
+
+/* The checkbox column of such a table: as narrow as the box. */
+th.colCheck,
+td.colCheck {
+  width: 1%;
+  padding-right: 0;
+}
+
+.colCheck input {
+  width: var(--size-icon);
+  height: var(--size-icon);
+  margin: 0;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
 .rowCaret {
   display: inline-block;
   width: 1em;
@@ -1539,6 +1559,11 @@ td.colActions {
 
   .tableResponsive td.actions::before {
     content: none;
+  }
+
+  .tableResponsive td.colCheck {
+    width: 100%;
+    padding-right: 0;
   }
 
   .tableResponsive td.colActions {

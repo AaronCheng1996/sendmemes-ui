@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { Album, AlbumSendMode, Image } from '../types/admin'
-import { createAlbum, deleteAlbum, listAlbumMedia, listAlbums, sendAlbumTest, updateAlbum } from '../services/adminApi'
+import type { Album, AlbumBatchChange, AlbumSendMode, Image } from '../types/admin'
+import {
+  createAlbum,
+  deleteAlbum,
+  errorMessage,
+  listAlbumMedia,
+  listAlbums,
+  sendAlbumTest,
+  updateAlbum,
+  updateAlbumsBatch,
+} from '../services/adminApi'
 import { useJobs } from '../composables/useJobs'
 import { useAsyncTask } from '../composables/useAsyncTask'
 import { useToast } from '../composables/useToast'
 import { usePageSize } from '../composables/usePageSize'
 import { usePreviewSize } from '../composables/usePreviewSize'
+import AlbumBatchDialog from '../components/AlbumBatchDialog.vue'
+import BatchBar from '../components/BatchBar.vue'
 import MediaStrip from '../components/MediaStrip.vue'
 import Pagination from '../components/Pagination.vue'
 import ThumbPreview from '../components/ThumbPreview.vue'
@@ -217,6 +228,58 @@ function openCreate() {
   createOpen.value = true
 }
 
+// ------------------------------------------------------------ selection --
+
+// Picked albums by id, with the name kept for the dialog. A Map rather than
+// the page's rows, so a selection survives paging and filtering: pick some on
+// one page, a few more on the next, then edit them together.
+const selected = ref<Map<number, string>>(new Map())
+const batchOpen = ref(false)
+const batchSaving = ref(false)
+
+const pageIds = computed(() => albums.value.map((a) => a.id))
+const pageSelected = computed(() => pageIds.value.filter((id) => selected.value.has(id)).length)
+const allOnPage = computed(() => pageIds.value.length > 0 && pageSelected.value === pageIds.value.length)
+const offPage = computed(() => selected.value.size - pageSelected.value)
+const selectedList = computed(() => [...selected.value].map(([id, name]) => ({ id, name })))
+
+function toggleRow(a: Album) {
+  const next = new Map(selected.value)
+  if (!next.delete(a.id)) next.set(a.id, a.name)
+  selected.value = next
+}
+
+function togglePage() {
+  const next = new Map(selected.value)
+  if (allOnPage.value) {
+    for (const a of albums.value) next.delete(a.id)
+  } else {
+    for (const a of albums.value) next.set(a.id, a.name)
+  }
+  selected.value = next
+}
+
+function clearSelection() {
+  selected.value = new Map()
+}
+
+async function onBatchApply(change: AlbumBatchChange) {
+  batchSaving.value = true
+  try {
+    const res = await updateAlbumsBatch([...selected.value.keys()], change)
+    pushToast(`Updated ${res.updated} album${res.updated === 1 ? '' : 's'}`, 'success')
+    batchOpen.value = false
+    clearSelection()
+    await refresh()
+  } catch (e) {
+    // The bot checks every album before writing any, so a failure here has
+    // changed nothing; the dialog stays open to fix and retry.
+    pushToast(errorMessage(e), 'error')
+  } finally {
+    batchSaving.value = false
+  }
+}
+
 function viewImages(albumId: number) {
   router.push({ path: '/images', query: { album_id: String(albumId) } })
 }
@@ -261,6 +324,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
     <p class="muted tableHint">
       Filter and sort apply to <strong>all rows</strong> in the database; this table shows one page of results.
       Albums whose source folder disappeared are hidden unless <strong>Show missing</strong> is on.
+      Tick albums, on any page, to change their send settings together.
     </p>
 
     <Pagination
@@ -275,6 +339,16 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
     <table class="tableResponsive">
       <thead>
         <tr>
+          <th class="colCheck">
+            <input
+              type="checkbox"
+              :checked="allOnPage"
+              :indeterminate="pageSelected > 0 && !allOnPage"
+              :disabled="!albums.length"
+              aria-label="Select every album on this page"
+              @change="togglePage"
+            />
+          </th>
           <th class="sortable" @click="toggleSort('updated')">Updated {{ sortLabel('updated') }}</th>
           <th>Cover</th>
           <th v-if="previewSize !== 'off'">Preview</th>
@@ -287,7 +361,10 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
       </thead>
       <tbody>
         <template v-for="a in albums" :key="a.id">
-        <tr :class="{ rowOpen: expanded.has(a.id) }">
+        <tr :class="{ rowOpen: expanded.has(a.id), rowSelected: selected.has(a.id) }">
+          <td class="colCheck" data-label="Select">
+            <input type="checkbox" :checked="selected.has(a.id)" :aria-label="`Select ${a.name}`" @change="toggleRow(a)" />
+          </td>
           <td class="rowClickable updatedCell" data-label="Updated" :title="a.updated_at ? formatAbsolute(a.updated_at) : ''" @click="toggleExpand(a)">
             <span class="rowCaret">{{ expanded.has(a.id) ? '▾' : '▸' }}</span>
             {{ a.updated_at ? formatRelative(a.updated_at) : '-' }}
@@ -348,7 +425,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
           </td>
         </tr>
         <tr v-if="expanded.has(a.id)" :key="`${a.id}-detail`" class="rowDetail">
-          <td :colspan="previewSize !== 'off' ? 8 : 7">
+          <td :colspan="previewSize !== 'off' ? 9 : 8">
             <p v-if="loadingMedia.has(a.id)" class="detailNote">Loading files…</p>
             <MediaStrip
               v-else-if="(media[a.id] ?? []).length"
@@ -363,6 +440,10 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
       </tbody>
     </table>
 
+    <BatchBar v-if="selected.size" :count="selected.size" :noun="['album', 'albums']" :off-page="offPage" @clear="clearSelection">
+      <button type="button" class="btnCompact btnPrimary" :disabled="busy" @click="batchOpen = true">Edit selected…</button>
+    </BatchBar>
+
     <Pagination
       :total="total"
       :offset="offset"
@@ -371,6 +452,8 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
       @update:offset="(v: number) => (offset = v)"
       @update:limit="(v: number) => (limit = v)"
     />
+
+    <AlbumBatchDialog :open="batchOpen" :albums="selectedList" :busy="batchSaving" @close="batchOpen = false" @apply="onBatchApply" />
 
     <Teleport to="body">
       <div v-if="createOpen" class="modalBackdrop" @click.self="createOpen = false">

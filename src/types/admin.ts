@@ -67,6 +67,25 @@ export type AlbumPathFilter = {
   paths?: string[]
 }
 
+/** The send-config fields a batch edit can set. A key left out keeps each
+ *  album's value; null resets an inherit-able field; a zero value clears the rest. */
+export type AlbumConfigPatch = {
+  batch_size?: number
+  include_cover?: boolean | null
+  ordered?: boolean
+  caption?: string
+  nsfw?: boolean
+  title?: string
+  use_embed?: boolean | null
+}
+
+/** One change laid over many albums by the Albums page's batch edit. */
+export type AlbumBatchChange = {
+  /** Omitted keeps each album's own mode. */
+  send_mode?: AlbumSendMode
+  config?: AlbumConfigPatch
+}
+
 export type DeliveryRule = {
   id: number
   name: string
@@ -78,6 +97,9 @@ export type DeliveryRule = {
   enabled: boolean
   /** Scheduled rules only. Missing on a bot that predates weighted selection. */
   selection?: RuleSelection
+  /** Scheduled rules only: one send mode for every album the rule draws, or ''
+   *  to let each album post in its own. Missing on a bot that predates it. */
+  send_mode?: AlbumSendMode | ''
   /** Presentation overrides; unset fields inherit the app defaults. */
   message_style?: MessageStyle
   /** Which albums the rule applies to; unset means all of them. */

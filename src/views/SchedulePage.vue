@@ -13,6 +13,7 @@ import { useToast } from '../composables/useToast'
 import { deleteRule, errorMessage, listRules, testRule, updateRule } from '../services/adminApi'
 import type { DeliveryRule } from '../types/admin'
 import { filterLabel, isTimed, ruleToInput, triggerLabel } from '../utils/rules'
+import { ruleSendModeLabel } from '../utils/sendModes'
 
 const router = useRouter()
 const { pushToast } = useToast()
@@ -195,6 +196,7 @@ onMounted(refresh)
               <div v-if="r.trigger_type === 'scheduled'" class="cellStack">
                 <span>{{ r.selection === 'rating' ? 'Weighted by rating' : 'Uniform' }}</span>
                 <span class="itemMeta">skips the last {{ r.history_size }} sent</span>
+                <span class="itemMeta" title="Post format">format: {{ ruleSendModeLabel(r.send_mode) }}</span>
               </div>
               <span v-else class="itemMeta">—</span>
             </td>

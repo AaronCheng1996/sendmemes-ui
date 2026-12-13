@@ -1,5 +1,6 @@
 import type { DeliveryRuleInput } from '../services/adminApi'
 import type { AlbumPathFilter, DeliveryRule, MessageStyle, RuleSelection, TriggerType } from '../types/admin'
+import type { RuleSendMode } from './sendModes'
 
 /** Every optional flag is a tri-state so "inherit" stays distinct from "off". */
 export type Tri = 'inherit' | 'on' | 'off'
@@ -16,6 +17,7 @@ export type RuleDraft = {
   history_size: number
   enabled: boolean
   selection: RuleSelection
+  send_mode: RuleSendMode
   use_embed: Tri
   title: string
   body: string
@@ -100,6 +102,7 @@ export function blankDraft(): RuleDraft {
     history_size: 10,
     enabled: true,
     selection: 'uniform',
+    send_mode: '',
     use_embed: 'inherit',
     title: '',
     body: '',
@@ -125,6 +128,7 @@ export function toDraft(r: DeliveryRule): RuleDraft {
     history_size: r.history_size,
     enabled: r.enabled,
     selection: r.selection ?? 'uniform',
+    send_mode: r.send_mode ?? '',
     use_embed: triFromApi(r.message_style?.use_embed),
     title: r.message_style?.title ?? '',
     body: r.message_style?.body ?? '',
@@ -151,6 +155,7 @@ export function draftToInput(d: RuleDraft): DeliveryRuleInput {
     history_size: d.trigger_type === 'scheduled' ? Math.max(0, Math.floor(Number(d.history_size) || 0)) : 0,
     enabled: d.enabled,
     selection: d.trigger_type === 'scheduled' ? d.selection : 'uniform',
+    send_mode: d.trigger_type === 'scheduled' ? d.send_mode : '',
     message_style: draftToStyle(d),
     album_filter: draftToFilter(d),
   }
@@ -168,6 +173,7 @@ export function ruleToInput(r: DeliveryRule): DeliveryRuleInput {
     history_size: r.history_size,
     enabled: r.enabled,
     selection: r.selection ?? 'uniform',
+    send_mode: r.send_mode ?? '',
     message_style: r.message_style ?? {},
     album_filter: r.album_filter ?? { mode: 'all' },
   }

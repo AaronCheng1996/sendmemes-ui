@@ -10,6 +10,7 @@ import StateBlock from '../components/StateBlock.vue'
 import { errorMessage, getStats, isUnsupported } from '../services/adminApi'
 import type { Stats, StatsAlbumRow } from '../types/admin'
 import { formatBytes, formatInt, plural } from '../utils/format'
+import { SEND_MODE_HELP } from '../utils/sendModes'
 import { localTimeZone } from '../utils/time'
 
 /** task_runs keeps this many days; older days of the run series read 0. */
@@ -21,14 +22,6 @@ const RANGES = [
   { value: 90, label: '90 days' },
   { value: 365, label: '1 year' },
 ]
-
-const SEND_MODE_HELP: Record<string, string> = {
-  Random: 'A random handful of the album per send',
-  Single: 'One file per send',
-  Order: 'The album in order, a batch per send',
-  Video: 'Only the album’s videos',
-  Custom: 'The album’s own send settings',
-}
 
 const route = useRoute()
 const router = useRouter()

@@ -41,6 +41,7 @@ import {
   type RuleDraft,
   type Tri,
 } from '../utils/rules'
+import { SEND_MODE_HELP, SEND_MODES } from '../utils/sendModes'
 import { formatWhen } from '../utils/time'
 
 const route = useRoute()
@@ -74,6 +75,9 @@ const folders = ref<{ path: string; albums: number }[]>([])
 /** Set when the bot predates this release: no digest, no weighted draw, no
  *  live preview. Detected from the endpoints, so nothing has to be configured. */
 const legacyBot = ref(false)
+/** Set when a loaded rule carries no send_mode: the bot predates per-rule
+ *  post formats and would ignore the field. */
+const legacySendMode = ref(false)
 
 function markClean() {
   snapshot.value = JSON.stringify(draft.value)
@@ -99,6 +103,7 @@ async function load() {
     if (rule) {
       draft.value = toDraft(rule)
       if (rule.selection === undefined) legacyBot.value = true
+      legacySendMode.value = rule.send_mode === undefined
       if (ruleId.value) {
         saved.value = rule
       } else {
@@ -618,6 +623,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </span>
           </label>
         </div>
+
+        <label v-if="scheduled" class="field">
+          Post format
+          <select v-model="draft.send_mode" name="send_mode" class="selectCompact sendModeSelect" :disabled="legacySendMode">
+            <option value="">Each album’s own mode</option>
+            <option v-for="m in SEND_MODES" :key="m" :value="m">{{ m }} — {{ SEND_MODE_HELP[m] }}</option>
+          </select>
+          <span v-if="legacySendMode" class="fieldHint textDanger">This bot posts every album in its own mode — a per-rule format needs a newer version.</span>
+          <span v-else-if="!draft.send_mode" class="fieldHint">Every album posts the way its own send mode says (set on the Albums page).</span>
+          <span v-else-if="draft.send_mode === 'Video'" class="fieldHint">
+            Every post is one video. Only albums that hold a video are drawn, so a send never lands on an album with nothing to post.
+          </span>
+          <span v-else class="fieldHint">
+            Every post from this rule is {{ draft.send_mode }}, whatever the album is set to. Each album’s batch size, caption and NSFW setting still apply.
+          </span>
+        </label>
       </section>
 
       <!-- Albums -------------------------------------------------------- -->
@@ -804,7 +825,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <p v-if="dirty" class="small muted">Shows the saved rule — save to see your changes.</p>
           <template v-if="preview.trigger_type === 'scheduled'">
             <p class="drawSummary">
-              <strong>{{ formatInt(preview.eligible_albums) }}</strong> of {{ plural(preview.albums_in_scope, 'album') }} in scope can be picked;
+              <strong>{{ formatInt(preview.eligible_albums) }}</strong> of {{ plural(preview.albums_in_scope, 'album') }}
+              {{ saved?.send_mode === 'Video' ? 'with a video' : 'in scope' }} can be picked;
               {{ formatInt(preview.recent.length) }} sent recently {{ preview.recent.length === 1 ? 'is' : 'are' }} skipped.
             </p>
             <p v-if="preview.eligible_albums === 0 && preview.candidates.length" class="notice noticeWarn">
@@ -817,6 +839,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 <span class="meterValue"><strong>{{ formatPercent(c.probability) }}</strong></span>
               </li>
             </ul>
+            <p v-else-if="saved?.send_mode === 'Video'" class="small muted">No album in scope holds a video, so this rule has nothing to post.</p>
             <p v-else class="small muted">No album in scope can be sent — check the folder paths.</p>
             <p v-if="preview.candidates.length >= 20" class="small muted">The 20 most likely are shown.</p>
             <details v-if="preview.recent.length" class="recentList">
@@ -930,6 +953,10 @@ legend.panelTitle {
 
 .historyInput {
   max-width: 8rem;
+}
+
+.sendModeSelect {
+  max-width: 28rem;
 }
 
 .messageIntro {
