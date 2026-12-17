@@ -10,7 +10,7 @@ import ToggleSwitch from '../components/ToggleSwitch.vue'
 import { useConfirm } from '../composables/useConfirm'
 import { useJobs } from '../composables/useJobs'
 import { useToast } from '../composables/useToast'
-import { deleteRule, errorMessage, listRules, testRule, updateRule } from '../services/adminApi'
+import { backfillCatalog, deleteRule, errorMessage, listRules, testRule, updateRule } from '../services/adminApi'
 import type { DeliveryRule } from '../types/admin'
 import { filterLabel, isTimed, ruleToInput, triggerLabel } from '../utils/rules'
 import { ruleSendModeLabel } from '../utils/sendModes'
@@ -52,7 +52,7 @@ const onEvent = computed(() => rules.value.filter((r) => !isTimed(r.trigger_type
 
 const sections = computed(() => [
   { key: 'timed', title: 'On a schedule', desc: 'Album sends and digests, posted at their interval.', rules: timed.value },
-  { key: 'event', title: 'On new content', desc: 'Posted by a sync when it discovers albums or files.', rules: onEvent.value },
+  { key: 'event', title: 'On new content', desc: 'Posted by a sync when it discovers albums or files; album catalogs keep a forum post per album.', rules: onEvent.value },
 ])
 
 function ruleName(r: DeliveryRule) {
@@ -95,6 +95,26 @@ async function onTest(r: DeliveryRule) {
   }
 }
 
+async function onBackfill(r: DeliveryRule) {
+  const ok = await confirm({
+    title: `Post the existing albums for ${ruleName(r)}?`,
+    message:
+      'Every album in scope without a post gets one in the forum, oldest first, about one every few seconds and without notifications. Albums that already have a post are left alone.',
+    confirmLabel: 'Post them',
+  })
+  if (!ok) return
+  setPending(r.id, true)
+  try {
+    await backfillCatalog(r.id)
+    pushToast(`Catalog backfill for ${ruleName(r)} queued — it runs in the background`, 'info')
+    startJobs()
+  } catch (e) {
+    pushToast(errorMessage(e), 'error')
+  } finally {
+    setPending(r.id, false)
+  }
+}
+
 async function onDelete(r: DeliveryRule) {
   const ok = await confirm({
     title: `Delete ${ruleName(r)}?`,
@@ -116,11 +136,13 @@ async function onDelete(r: DeliveryRule) {
 }
 
 function menuFor(r: DeliveryRule): MenuItem[] {
-  return [
+  const items: MenuItem[] = [
     { label: 'Edit', onSelect: () => router.push(`/schedule/${r.id}`) },
     { label: 'Duplicate', onSelect: () => router.push({ path: '/schedule/new', query: { from: String(r.id) } }) },
-    { label: 'Delete…', danger: true, separated: true, onSelect: () => void onDelete(r) },
   ]
+  if (r.trigger_type === 'catalog') items.push({ label: 'Post existing albums…', onSelect: () => void onBackfill(r) })
+  items.push({ label: 'Delete…', danger: true, separated: true, onSelect: () => void onDelete(r) })
+  return items
 }
 
 onMounted(refresh)
@@ -206,7 +228,13 @@ onMounted(refresh)
                   type="button"
                   class="btnCompact"
                   :disabled="pendingIds.has(r.id)"
-                  :title="r.trigger_type === 'digest' ? 'Post this digest now, marked [TEST]' : 'Post a preview styled by this rule, marked [TEST]'"
+                  :title="
+                    r.trigger_type === 'digest'
+                      ? 'Post this digest now, marked [TEST]'
+                      : r.trigger_type === 'catalog'
+                        ? 'Open a preview post in the forum, marked [TEST]'
+                        : 'Post a preview styled by this rule, marked [TEST]'
+                  "
                   @click="onTest(r)"
                 >
                   Test

@@ -38,6 +38,7 @@ export const TRIGGERS: { value: TriggerType; label: string; description: string 
   { value: 'digest', label: 'Digest', description: 'Posts a recap of what arrived since the last one.' },
   { value: 'new_album', label: 'New album', description: 'Announces each album a sync discovers.' },
   { value: 'new_files', label: 'New files', description: 'Posts the files a sync adds to an existing album.' },
+  { value: 'catalog', label: 'Album catalog', description: 'Keeps one forum post per album and adds its new files to it.' },
 ]
 
 export function triggerLabel(t: string): string {

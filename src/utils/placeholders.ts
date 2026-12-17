@@ -78,7 +78,7 @@ export type PlaceholderGroup = { label: string; tokens: string[] }
 
 /** What the hint lists for a trigger; no trigger means the app-wide defaults. */
 export function placeholderGroups(trigger?: string): PlaceholderGroup[] {
-  if (trigger === 'scheduled') return [{ label: 'Placeholders', tokens: [...ALBUM, ...SCHEDULED_ONLY, ...COMMON] }]
+  if (trigger === 'scheduled' || trigger === 'catalog') return [{ label: 'Placeholders', tokens: [...ALBUM, ...SCHEDULED_ONLY, ...COMMON] }]
   if (trigger === 'new_album' || trigger === 'new_files') return [{ label: 'Placeholders', tokens: [...ALBUM, ...DISCOVERY_ONLY, ...COMMON] }]
   if (trigger === 'digest') return [{ label: 'Placeholders', tokens: [...DIGEST, ...COMMON] }]
   return [

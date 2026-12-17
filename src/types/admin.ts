@@ -51,10 +51,11 @@ export type Page<T> = {
   limit: number
 }
 
-/** How a rule fires. 'scheduled' and 'digest' run on send_interval; the other
- *  two are posted by a sync when it finds something new. 'digest' needs a bot
- *  that knows it (older bots reject it on save). */
-export type TriggerType = 'new_album' | 'new_files' | 'scheduled' | 'digest'
+/** How a rule fires. 'scheduled' and 'digest' run on send_interval; the event
+ *  triggers are posted by a sync when it finds something new. 'catalog' keeps
+ *  one forum post per album, opened by a sync or by a backfill. 'digest' and
+ *  'catalog' need a bot that knows them (older bots reject them on save). */
+export type TriggerType = 'new_album' | 'new_files' | 'scheduled' | 'digest' | 'catalog'
 
 /** How a scheduled rule picks its album. 'rating' weights each album by
  *  1 + max(rating, 0). Absent on older bots, which always draw uniformly. */
@@ -201,7 +202,7 @@ export type SystemStatus = {
 
 export type JobStatus = 'running' | 'succeeded' | 'failed'
 
-export type JobKind = 'send_test' | 'schedule_send' | 'sync'
+export type JobKind = 'send_test' | 'schedule_send' | 'sync' | 'catalog_backfill'
 
 export type Job = {
   id: string
@@ -239,6 +240,9 @@ export type RulePreview = {
   albums_in_scope: number
   /** Of those, how many the next draw may pick (the history window excluded). */
   eligible_albums: number
+  /** Catalog rules: albums in scope with files that the forum has no post for
+   *  yet — what a backfill would post. Absent on older bots. */
+  catalog_unposted?: number
   /** The history window: albums sent most recently, skipped by the next draw. */
   recent: { album_id: number; album_name: string; last_sent_at: string }[]
   /** What the next draw could pick, most likely first, at most 20. When nothing

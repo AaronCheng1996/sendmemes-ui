@@ -19,6 +19,7 @@ import {
   getNextRuns,
   getRule,
   getRulePreview,
+  backfillCatalog,
   getSyncSettings,
   isUnsupported,
   listAlbums,
@@ -187,6 +188,10 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
 
 const timed = computed(() => isTimed(draft.value.trigger_type))
 const scheduled = computed(() => draft.value.trigger_type === 'scheduled')
+const catalog = computed(() => draft.value.trigger_type === 'catalog')
+/** A catalog posts every album in scope, so Video — one clip, albums with a
+ *  clip only — is not offered there; the bot refuses it too. */
+const postFormats = computed(() => (catalog.value ? SEND_MODES.filter((m) => m !== 'Video') : SEND_MODES))
 
 const errors = computed(() => {
   const d = draft.value
@@ -260,8 +265,36 @@ watch(
   () => draft.value.trigger_type,
   (t, prev) => {
     if (t === 'digest' && prev === 'scheduled' && draft.value.send_interval.trim() === '6h') draft.value.send_interval = '0 20 * * 0'
+    if (t === 'catalog' && draft.value.send_mode === 'Video') draft.value.send_mode = ''
   },
 )
+
+// ------------------------------------------------------------- backfill --
+
+const backfilling = ref(false)
+
+async function onBackfill() {
+  if (!ruleId.value || !saved.value) return
+  const pending = preview.value?.catalog_unposted
+  const ok = await confirm({
+    title: 'Post the existing albums?',
+    message:
+      (pending !== undefined ? `${plural(pending, 'album')} in scope ${pending === 1 ? 'has' : 'have'} no post yet. ` : '') +
+      'Each gets a post in the forum, oldest first, about one every few seconds and without notifications. Albums that already have a post are left alone.',
+    confirmLabel: 'Post them',
+  })
+  if (!ok) return
+  backfilling.value = true
+  try {
+    await backfillCatalog(ruleId.value)
+    pushToast('Catalog backfill queued — it runs in the background', 'info')
+    startJobs()
+  } catch (e) {
+    pushToast(errorMessage(e), 'error')
+  } finally {
+    backfilling.value = false
+  }
+}
 
 const presets = computed(() => INTERVAL_PRESETS.filter((p) => p.for.includes(draft.value.trigger_type)))
 
@@ -352,6 +385,7 @@ const effectiveEmbed = computed(() => {
 
 const DEFAULT_TITLES: Record<TriggerType, string> = {
   scheduled: '{album}',
+  catalog: '{album}',
   new_album: '{album}',
   new_files: '{album}',
   digest: '📰 Digest · {period}',
@@ -531,6 +565,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               @blur="touch('channel_id')"
             />
             <span v-if="errorFor('channel_id')" class="fieldError">{{ errorFor('channel_id') }}</span>
+            <span v-else-if="catalog" class="fieldHint">
+              A forum or media channel. Each album gets a post named after it, tagged with the forum’s tags that are named after one of its folders.
+            </span>
             <span v-else class="fieldHint">Discord: Developer Mode on, right-click the channel → Copy Channel ID.</span>
           </label>
           <label class="field">
@@ -624,13 +661,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </label>
         </div>
 
-        <label v-if="scheduled" class="field">
+        <label v-if="scheduled || catalog" class="field">
           Post format
           <select v-model="draft.send_mode" name="send_mode" class="selectCompact sendModeSelect" :disabled="legacySendMode">
             <option value="">Each album’s own mode</option>
-            <option v-for="m in SEND_MODES" :key="m" :value="m">{{ m }} — {{ SEND_MODE_HELP[m] }}</option>
+            <option v-for="m in postFormats" :key="m" :value="m">{{ m }} — {{ SEND_MODE_HELP[m] }}</option>
           </select>
           <span v-if="legacySendMode" class="fieldHint textDanger">This bot posts every album in its own mode — a per-rule format needs a newer version.</span>
+          <span v-else-if="catalog" class="fieldHint">
+            The shape of each post’s first message, which the forum’s gallery view shows. Random shows the cover and a sample; the Full album button below it posts the rest into the post.
+          </span>
           <span v-else-if="!draft.send_mode" class="fieldHint">Every album posts the way its own send mode says (set on the Albums page).</span>
           <span v-else-if="draft.send_mode === 'Video'" class="fieldHint">
             Every post is one video. Only albums that hold a video are drawn, so a send never lands on an album with nothing to post.
@@ -647,6 +687,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <div class="field">
           <SegmentedControl v-model="draft.album_filter_mode" :options="scopeOptions" label="Album scope" />
           <span v-if="draft.trigger_type === 'digest'" class="fieldHint">A digest only counts albums inside this scope.</span>
+          <span v-else-if="catalog" class="fieldHint">Only albums inside this scope get a post.</span>
         </div>
         <template v-if="draft.album_filter_mode !== 'all'">
           <label class="field">
@@ -816,7 +857,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </section>
 
       <section class="panel">
-        <h2 class="panelTitle panelTitleSpaced">{{ scheduled ? 'Next draw' : 'Scope' }}</h2>
+        <h2 class="panelTitle panelTitleSpaced">{{ scheduled ? 'Next draw' : catalog ? 'Catalog' : 'Scope' }}</h2>
         <p v-if="isNew" class="small muted">Save the rule to see which albums it covers{{ scheduled ? ' and how likely each one is' : '' }}.</p>
         <StateBlock v-else-if="previewState === 'loading' && !preview" kind="loading" compact />
         <StateBlock v-else-if="previewState === 'unsupported'" kind="unsupported" compact message="The draw preview needs a newer bot." />
@@ -855,6 +896,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <p v-else-if="preview.trigger_type === 'digest'" class="drawSummary">
             Recaps what arrives in <strong>{{ plural(preview.albums_in_scope, 'album') }}</strong>.
           </p>
+          <template v-else-if="preview.trigger_type === 'catalog'">
+            <p class="drawSummary">
+              Keeps a post for each of <strong>{{ plural(preview.albums_in_scope, 'album') }}</strong>.
+              <template v-if="preview.catalog_unposted !== undefined">
+                <strong>{{ formatInt(preview.catalog_unposted) }}</strong> with files {{ preview.catalog_unposted === 1 ? 'has' : 'have' }} no post yet.
+              </template>
+            </p>
+            <p class="small muted">New albums get a post at the next sync; albums from before the rule need a backfill.</p>
+            <button
+              type="button"
+              class="btnCompact"
+              :disabled="backfilling || dirty || preview.catalog_unposted === 0"
+              :title="dirty ? 'Save the rule first' : 'Post every album in scope that has no post yet'"
+              @click="onBackfill"
+            >
+              Post existing albums
+            </button>
+          </template>
           <p v-else class="drawSummary">
             Posts when a sync finds new content in <strong>{{ plural(preview.albums_in_scope, 'album') }}</strong>.
           </p>

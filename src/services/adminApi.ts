@@ -393,6 +393,15 @@ export async function testRule(id: number, albumId?: number) {
   })) as Job
 }
 
+/**
+ * Queue a pass that posts every album a catalog rule's forum has no post for
+ * yet, oldest first and without notifications. The job's result counts what
+ * it posted; a second pass picks up wherever the first one stopped.
+ */
+export async function backfillCatalog(id: number) {
+  return (await adminFetch(`/v1/admin/delivery-rules/${id}/catalog-backfill`, { method: 'POST' })) as Job
+}
+
 /** Library, folder and per-day numbers for the Stats page. `tz` decides where
  *  a day starts; the bot rejects a zone it does not know with a 400. */
 export async function getStats(days: number, tz: string) {

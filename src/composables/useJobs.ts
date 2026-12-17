@@ -19,9 +19,21 @@ function kindLabel(kind: JobKind | string): string {
       return 'Scheduled send'
     case 'sync':
       return 'Sync'
+    case 'catalog_backfill':
+      return 'Catalog backfill'
     default:
       return 'Job'
   }
+}
+
+/** What a finished job's result adds to its toast; empty for most kinds. */
+function resultNote(j: Job): string {
+  if (j.kind !== 'catalog_backfill' || !j.result) return ''
+  const r = j.result as { pending?: number; posted?: number; failed?: number; stopped?: string }
+  let note = `: posted ${r.posted ?? 0} of ${r.pending ?? 0}`
+  if (r.failed) note += `, ${r.failed} failed`
+  if (r.stopped) note += ` — stopped: ${r.stopped}`
+  return note
 }
 
 export function useJobs() {
@@ -50,7 +62,7 @@ export function useJobs() {
       if (lastStatus.get(j.id) === 'running' && j.status !== 'running') {
         const label = j.label || kindLabel(j.kind)
         if (j.status === 'succeeded') {
-          pushToast(`${kindLabel(j.kind)} finished — ${label}`, 'success')
+          pushToast(`${kindLabel(j.kind)} finished — ${label}${resultNote(j)}`, 'success')
         } else {
           pushToast(`${kindLabel(j.kind)} failed — ${label}${j.error ? `: ${j.error}` : ''}`, 'error')
         }
