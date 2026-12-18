@@ -1,5 +1,7 @@
 import { useConnection } from '../composables/useConnection'
 import type {
+  APIKey,
+  APIScopeSpec,
   AlertSettings,
   AppOptions,
   Album,
@@ -473,6 +475,24 @@ export async function getOptions() {
 /** Merge the given option fields; the ones left out keep their value. */
 export async function patchOptions(patch: Partial<AppOptions>) {
   return (await adminFetch('/v1/admin/options', { method: 'PATCH', body: JSON.stringify(patch) })) as AppOptions
+}
+
+/** Every per-client API key, revoked ones included, and the scopes on offer. */
+export async function listAPIKeys() {
+  return (await adminFetch('/v1/admin/api-keys')) as { items: APIKey[]; scopes: APIScopeSpec[] }
+}
+
+/** Make a key. The answer carries its secret, the one time it is sent. */
+export async function createAPIKey(name: string, scopes: string[]) {
+  return (await adminFetch('/v1/admin/api-keys', {
+    method: 'POST',
+    body: JSON.stringify({ name, scopes }),
+  })) as { key: APIKey; secret: string }
+}
+
+/** Disable a key at once. */
+export async function revokeAPIKey(id: number) {
+  await adminFetch(`/v1/admin/api-keys/${id}`, { method: 'DELETE' })
 }
 
 /** Post a test alert now. A 400 carries the reason it could not. */

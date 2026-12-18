@@ -488,6 +488,26 @@ export type AppMeta = {
   caption_tokens: CaptionToken[]
   caption_contexts: CaptionContextSpec[]
   displays: DisplaySpec[]
+  api_scopes: APIScopeSpec[]
+}
+
+/** One thing an API key may do, as GET /meta describes it. */
+export type APIScopeSpec = {
+  scope: string
+  help: string
+}
+
+/** A per-client API key. The secret is never sent back after creation. */
+export type APIKey = {
+  id: number
+  name: string
+  /** The first characters of the secret, to tell keys apart. */
+  prefix: string
+  scopes: string[]
+  created_by?: string
+  created_at: string
+  last_used_at?: string
+  revoked_at?: string
 }
 
 /** Runtime options kept as one JSON document (GET/PATCH /options). */

@@ -88,6 +88,8 @@ const FALLBACK: AppMeta = {
     { value: 'grid', label: 'Grid', help: 'A thumbnail grid' },
     { value: 'reader', label: 'Reader', help: 'A vertical reader, page after page' },
   ],
+  // A bot older than per-client keys has none; the panel says so.
+  api_scopes: [],
 }
 
 const meta = ref<AppMeta>(FALLBACK)

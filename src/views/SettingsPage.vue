@@ -23,6 +23,7 @@ import {
   sendTestAlert,
   triggerSyncNow,
 } from '../services/adminApi'
+import ApiKeysPanel from '../components/ApiKeysPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PlaceholderHint from '../components/PlaceholderHint.vue'
 import RelTime from '../components/RelTime.vue'
@@ -716,6 +717,8 @@ onBeforeUnmount(() => {
       </button>
     </div>
   </section>
+
+  <ApiKeysPanel />
 
   <section class="panel settingsSection">
     <h2 class="panelTitle">Message defaults</h2>
