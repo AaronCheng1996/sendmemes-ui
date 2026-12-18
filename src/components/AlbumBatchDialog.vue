@@ -2,7 +2,9 @@
 import { computed, ref, watch } from 'vue'
 
 import type { AlbumBatchChange, AlbumConfigPatch, AlbumSendMode } from '../types/admin'
+import { displayLabel, parseAttributes } from '../utils/displays'
 import { sendModeHelp, sendModes } from '../utils/sendModes'
+import DisplayPicker from './DisplayPicker.vue'
 import ModalDialog from './ModalDialog.vue'
 import SegmentedControl from './SegmentedControl.vue'
 
@@ -37,6 +39,11 @@ const titleValue = ref('')
 const embed = ref<Inheritable>('keep')
 const ordered = ref<Flag>('keep')
 const cover = ref<Inheritable>('keep')
+const display = ref<'keep' | 'set'>('keep')
+const displayValue = ref('')
+const displayValid = ref(true)
+const attributes = ref<'keep' | 'merge'>('keep')
+const attributesValue = ref('')
 
 function reset() {
   sendMode.value = ''
@@ -50,6 +57,10 @@ function reset() {
   embed.value = 'keep'
   ordered.value = 'keep'
   cover.value = 'keep'
+  display.value = 'keep'
+  displayValue.value = ''
+  attributes.value = 'keep'
+  attributesValue.value = ''
 }
 
 // Every opening starts from "change nothing".
@@ -82,11 +93,22 @@ const coverOptions = [
   { value: 'off' as const, label: 'Leave out' },
   { value: 'inherit' as const, label: 'Default' },
 ]
+const setOptions = [
+  { value: 'keep' as const, label: 'Keep' },
+  { value: 'set' as const, label: 'Set' },
+]
+const mergeOptions = [
+  { value: 'keep' as const, label: 'Keep' },
+  { value: 'merge' as const, label: 'Merge' },
+]
 const orderOptions = [
   { value: 'keep' as const, label: 'Keep' },
   { value: 'on' as const, label: 'Filename order' },
   { value: 'off' as const, label: 'Random' },
 ]
+
+const parsedAttributes = computed(() => (attributes.value === 'merge' ? parseAttributes(attributesValue.value) : null))
+const attributesError = computed(() => (parsedAttributes.value && 'error' in parsedAttributes.value ? parsedAttributes.value.error : ''))
 
 const batchSizeValid = computed(
   () => batchSize.value !== 'set' || (Number.isInteger(batchSizeValue.value) && batchSizeValue.value >= 1 && batchSizeValue.value <= 10),
@@ -108,6 +130,9 @@ const change = computed<AlbumBatchChange>(() => {
   const out: AlbumBatchChange = {}
   if (sendMode.value) out.send_mode = sendMode.value
   if (Object.keys(config).length) out.config = config
+  if (display.value === 'set') out.display = displayValue.value
+  const attrs = parsedAttributes.value
+  if (attrs && 'value' in attrs && Object.keys(attrs.value).length) out.attributes = attrs.value
   return out
 })
 
@@ -124,10 +149,14 @@ const summary = computed(() => {
   if (cfg.use_embed !== undefined) parts.push(cfg.use_embed === null ? 'embed → rule default' : cfg.use_embed ? 'embed on' : 'plain text')
   if (cfg.ordered !== undefined) parts.push(cfg.ordered ? 'filename order' : 'random order')
   if (cfg.include_cover !== undefined) parts.push(cfg.include_cover === null ? 'cover → default' : cfg.include_cover ? 'cover included' : 'cover left out')
+  if (c.display !== undefined) parts.push(`viewer display → ${displayLabel(c.display)}`)
+  if (c.attributes) parts.push(`attributes: ${Object.keys(c.attributes).join(', ')}`)
   return parts
 })
 
-const canApply = computed(() => summary.value.length > 0 && batchSizeValid.value && !props.busy)
+const canApply = computed(
+  () => summary.value.length > 0 && batchSizeValid.value && (display.value !== 'set' || displayValid.value) && !attributesError.value && !props.busy,
+)
 
 const target = computed(() => {
   const n = props.albums.length
@@ -216,6 +245,28 @@ function apply() {
           <SegmentedControl v-model="cover" :options="coverOptions" label="Cover" />
           <span class="fieldHint">Custom mode only. Default includes it.</span>
         </div>
+
+        <span class="batchLabel">Viewer display</span>
+        <div class="batchControl">
+          <SegmentedControl v-model="display" :options="setOptions" label="Viewer display" />
+          <DisplayPicker v-if="display === 'set'" v-model="displayValue" v-model:valid="displayValid" />
+          <span v-else class="fieldHint">How sendmemes-web shows the albums.</span>
+        </div>
+
+        <span class="batchLabel">Attributes</span>
+        <div class="batchControl">
+          <SegmentedControl v-model="attributes" :options="mergeOptions" label="Attributes" />
+          <textarea
+            v-if="attributes === 'merge'"
+            v-model="attributesValue"
+            rows="3"
+            class="attributesInput"
+            aria-label="Attributes to merge"
+            placeholder='{"my-plugin": {"key": "value"}}'
+          ></textarea>
+          <span v-if="attributesError" class="fieldError">{{ attributesError }}</span>
+          <span v-else class="fieldHint">Merged one top-level key at a time; a key set to null is removed. Other keys stay.</span>
+        </div>
       </div>
     </details>
 
@@ -278,6 +329,11 @@ function apply() {
 
 .batchNumber {
   width: 5rem;
+}
+
+.attributesInput {
+  font-family: monospace;
+  font-size: var(--fs-sm);
 }
 
 .batchMore {

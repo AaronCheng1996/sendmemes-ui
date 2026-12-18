@@ -20,10 +20,13 @@ import { usePageSize } from '../composables/usePageSize'
 import { usePreviewSize } from '../composables/usePreviewSize'
 import AlbumBatchDialog from '../components/AlbumBatchDialog.vue'
 import BatchBar from '../components/BatchBar.vue'
+import DisplayPicker from '../components/DisplayPicker.vue'
 import MediaStrip from '../components/MediaStrip.vue'
 import Pagination from '../components/Pagination.vue'
 import ThumbPreview from '../components/ThumbPreview.vue'
 import { formatAbsolute, formatRelative } from '../utils/time'
+import { displayLabel, formatAttributes, parseAttributes } from '../utils/displays'
+import { sendModes } from '../utils/sendModes'
 
 const router = useRouter()
 const { pushToast } = useToast()
@@ -103,6 +106,13 @@ const SEND_CONFIG_HINT = 'JSON overrides: batch_size, include_cover, ordered, ca
 const configEditAlbum = ref<Album | null>(null)
 const configEditJSON = ref('')
 const configEditError = ref('')
+const configEditDisplay = ref('')
+const configEditDisplayValid = ref(true)
+const configEditAttributes = ref('')
+const attributesError = computed(() => {
+  const parsed = parseAttributes(configEditAttributes.value)
+  return 'error' in parsed ? parsed.error : ''
+})
 
 function isValidJSON(raw: string): boolean {
   const trimmed = raw.trim()
@@ -189,6 +199,8 @@ function openConfigEdit(a: Album) {
   configEditAlbum.value = a
   configEditJSON.value = a.send_config_json ?? ''
   configEditError.value = ''
+  configEditDisplay.value = a.display ?? ''
+  configEditAttributes.value = formatAttributes(a.attributes)
 }
 
 async function onSaveConfig() {
@@ -198,12 +210,17 @@ async function onSaveConfig() {
     configEditError.value = 'Not valid JSON.'
     return
   }
+  const attrs = parseAttributes(configEditAttributes.value)
+  if ('error' in attrs || !configEditDisplayValid.value) return
   await updateAlbum(album.id, {
     name: album.name,
     send_mode: album.send_mode,
     send_config_json: configEditJSON.value,
+    // A bot that predates these sends neither, and its albums are left
+    // without them rather than given values it would reject.
+    ...(album.display !== undefined ? { display: configEditDisplay.value, attributes: attrs.value } : {}),
   })
-  pushToast('Album config updated', 'success')
+  pushToast('Album settings updated', 'success')
   configEditAlbum.value = null
   await refresh()
 }
@@ -399,13 +416,12 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
           <td class="countCell" data-label="Count">{{ a.media_count ?? 0 }}</td>
           <td data-label="Send mode">
             <select v-if="editingAlbumId === a.id" v-model="editingAlbumSendMode" class="selectCompact sendModeSelect">
-              <option value="Order">Order</option>
-              <option value="Random">Random</option>
-              <option value="Single">Single</option>
-              <option value="Video">Video</option>
-              <option value="Custom">Custom</option>
+              <option v-for="m in sendModes()" :key="m" :value="m">{{ m }}</option>
             </select>
-            <span v-else>{{ a.send_mode }}</span>
+            <template v-else>
+              <span>{{ a.send_mode }}</span>
+              <span v-if="a.display" class="displayTag" title="How sendmemes-web shows this album">web: {{ displayLabel(a.display) }}</span>
+            </template>
           </td>
           <td data-label="Rating">{{ a.positive_rating ?? 0 }}</td>
           <td class="colActions">
@@ -417,7 +433,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
               <template v-else>
                 <button type="button" class="btnCompact" @click="viewImages(a.id)">View images</button>
                 <button type="button" class="btnCompact" @click="startEdit(a)">Edit</button>
-                <button type="button" class="btnCompact" title="Edit send_config_json (batch size, cover, order, caption, NSFW)" @click="openConfigEdit(a)">Config</button>
+                <button type="button" class="btnCompact" title="Send config (batch size, cover, order, caption, NSFW), viewer display and attributes" @click="openConfigEdit(a)">Config</button>
                 <button type="button" class="btnCompact" title="Send a test message to the schedule channel (caption [TEST] …)" :disabled="busy" @click="runTask(() => onSendTest(a.id))">Send test</button>
                 <button type="button" class="btnCompact btnDanger" :disabled="busy" @click="runTask(() => onDelete(a.id))">Delete</button>
               </template>
@@ -466,11 +482,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
           <label class="modalField">
             Send mode
             <select v-model="newAlbumSendMode" class="selectCompact">
-              <option value="Order">Order</option>
-              <option value="Random">Random</option>
-              <option value="Single">Single</option>
-              <option value="Video">Video</option>
-              <option value="Custom">Custom</option>
+              <option v-for="m in sendModes()" :key="m" :value="m">{{ m }}</option>
             </select>
           </label>
           <label class="modalField">
@@ -490,16 +502,28 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
     <Teleport to="body">
       <div v-if="configEditAlbum" class="modalBackdrop" @click.self="configEditAlbum = null">
         <div class="modalPanel" role="dialog" aria-modal="true" aria-labelledby="configEditTitle">
-          <h3 id="configEditTitle" class="modalTitle">Send config — {{ configEditAlbum.name }}</h3>
+          <h3 id="configEditTitle" class="modalTitle">Settings — {{ configEditAlbum.name }}</h3>
           <label class="modalField">
-            send_config_json
+            Send config
             <textarea v-model="configEditJSON" rows="6" class="configTextarea" placeholder='{"batch_size": 5, "ordered": true}'></textarea>
             <span class="mutedInline">{{ SEND_CONFIG_HINT }}</span>
             <span v-if="configEditError" class="configError">{{ configEditError }}</span>
           </label>
+          <template v-if="configEditAlbum.display !== undefined">
+            <div class="modalField">
+              <label for="album-display">Viewer display</label>
+              <DisplayPicker id="album-display" v-model="configEditDisplay" v-model:valid="configEditDisplayValid" />
+            </div>
+            <label class="modalField">
+              Attributes
+              <textarea v-model="configEditAttributes" rows="4" class="configTextarea" placeholder='{"my-plugin": {"key": "value"}}'></textarea>
+              <span class="mutedInline">Free-form JSON for the viewer and its plugins, a top-level key per plugin. The bot only stores it.</span>
+              <span v-if="attributesError" class="configError">{{ attributesError }}</span>
+            </label>
+          </template>
           <div class="modalActions">
             <button type="button" @click="configEditAlbum = null">Cancel</button>
-            <button type="button" class="btnPrimary" :disabled="busy" @click="runTask(onSaveConfig)">Save</button>
+            <button type="button" class="btnPrimary" :disabled="busy || !!attributesError || !configEditDisplayValid" @click="runTask(onSaveConfig)">Save</button>
           </div>
         </div>
       </div>
@@ -551,6 +575,12 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
 
 .configError {
   color: var(--danger-text);
+  font-size: var(--fs-xs);
+}
+
+.displayTag {
+  display: block;
+  color: var(--text-muted);
   font-size: var(--fs-xs);
 }
 

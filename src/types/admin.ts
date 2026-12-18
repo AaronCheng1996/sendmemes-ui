@@ -16,6 +16,13 @@ export type Album = {
   cover_image_id?: number
   send_mode: AlbumSendMode
   send_config_json?: string
+  /** How sendmemes-web shows the album: '' (auto, follow the send mode),
+   *  'grid', 'reader', or a viewer plugin's renderer id. Absent from a bot
+   *  that predates it. */
+  display?: string
+  /** Free-form settings for the viewer and its plugins, a top-level key per
+   *  plugin by convention. The bot stores them and never reads them. */
+  attributes?: Record<string, unknown>
   positive_rating?: number
   preview_url?: string
   /** Set when a sync no longer finds the album's source folder. Such albums are
@@ -85,6 +92,10 @@ export type AlbumBatchChange = {
   /** Omitted keeps each album's own mode. */
   send_mode?: AlbumSendMode
   config?: AlbumConfigPatch
+  /** Omitted keeps each album's own display; '' sets it back to auto. */
+  display?: string
+  /** Merged one top-level key at a time; a key set to null is removed. */
+  attributes?: Record<string, unknown>
 }
 
 export type DeliveryRule = {
@@ -437,6 +448,15 @@ export type SendModeSpec = {
   /** The mode posts only videos, so an album without one has nothing to post. */
   needs_video: boolean
   color: number
+  /** How the viewer shows an album in this mode when its display is auto. */
+  display?: string
+}
+
+/** One built-in album display, as GET /meta describes it. */
+export type DisplaySpec = {
+  value: string
+  label: string
+  help: string
 }
 
 /** One trigger type, as GET /meta describes it. */
@@ -467,6 +487,7 @@ export type AppMeta = {
   selections: SelectionSpec[]
   caption_tokens: CaptionToken[]
   caption_contexts: CaptionContextSpec[]
+  displays: DisplaySpec[]
 }
 
 /** Runtime options kept as one JSON document (GET/PATCH /options). */

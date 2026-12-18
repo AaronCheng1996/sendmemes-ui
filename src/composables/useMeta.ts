@@ -10,11 +10,11 @@ import type { AppMeta } from '../types/admin'
  */
 const FALLBACK: AppMeta = {
   send_modes: [
-    { mode: 'Random', help: 'A random handful of the album per send', needs_video: false, color: 0x5390ff },
-    { mode: 'Single', help: 'One file per send', needs_video: false, color: 0x2ecc71 },
-    { mode: 'Order', help: 'The album in order, a batch per send', needs_video: false, color: 0x9b59b6 },
-    { mode: 'Video', help: 'Only the album’s videos', needs_video: true, color: 0xe67e22 },
-    { mode: 'Custom', help: 'The album’s own send settings', needs_video: false, color: 0x1abc9c },
+    { mode: 'Random', help: 'A random handful of the album per send', needs_video: false, color: 0x5390ff, display: 'grid' },
+    { mode: 'Single', help: 'One file per send', needs_video: false, color: 0x2ecc71, display: 'grid' },
+    { mode: 'Order', help: 'The album in order, a batch per send', needs_video: false, color: 0x9b59b6, display: 'reader' },
+    { mode: 'Video', help: 'Only the album’s videos', needs_video: true, color: 0xe67e22, display: 'grid' },
+    { mode: 'Custom', help: 'The album’s own send settings', needs_video: false, color: 0x1abc9c, display: 'grid' },
   ],
   triggers: [
     {
@@ -83,6 +83,11 @@ const FALLBACK: AppMeta = {
     { name: 'discovery', label: 'New album / files', groups: ['album', 'discovery', 'common'] },
     { name: 'digest', label: 'Digests', groups: ['digest', 'common'] },
   ],
+  displays: [
+    { value: '', label: 'Auto', help: 'Follow the send mode: Order reads as a comic, the rest as a grid' },
+    { value: 'grid', label: 'Grid', help: 'A thumbnail grid' },
+    { value: 'reader', label: 'Reader', help: 'A vertical reader, page after page' },
+  ],
 }
 
 const meta = ref<AppMeta>(FALLBACK)
@@ -96,7 +101,9 @@ export function loadMeta(force = false): Promise<void> {
   if (loading && !force) return loading
   loading = (async () => {
     try {
-      meta.value = (await adminFetch('/v1/admin/meta')) as AppMeta
+      // A list a bot predates is filled from the fallback, so a dashboard
+      // newer than its bot still renders every menu.
+      meta.value = { ...FALLBACK, ...((await adminFetch('/v1/admin/meta')) as Partial<AppMeta>) }
     } catch (e) {
       if (!isUnsupported(e)) loading = null // try again next time
       meta.value = FALLBACK

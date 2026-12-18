@@ -28,9 +28,22 @@ import type {
 
 const EMPTY_ALBUM_CONFIG = '{}'
 
-function albumWritePayload(input: { name: string; send_mode: AlbumSendMode; send_config_json?: string }) {
+/** What the album editor sends. display and attributes are left out unless
+ *  given, and the bot then keeps the album's own. */
+export type AlbumWrite = {
+  name: string
+  send_mode: AlbumSendMode
+  send_config_json?: string
+  display?: string
+  attributes?: Record<string, unknown>
+}
+
+function albumWritePayload(input: AlbumWrite) {
   const sendConfigJSON = input.send_config_json?.trim() || EMPTY_ALBUM_CONFIG
-  return { name: input.name, send_mode: input.send_mode, send_config_json: sendConfigJSON }
+  const out: Record<string, unknown> = { name: input.name, send_mode: input.send_mode, send_config_json: sendConfigJSON }
+  if (input.display !== undefined) out.display = input.display
+  if (input.attributes !== undefined) out.attributes = input.attributes
+  return out
 }
 
 function ensureNumber(v: string): number {
@@ -142,14 +155,14 @@ export async function listAlbums(p: AlbumListParams = {}) {
   return (await adminFetch(`/v1/admin/albums?${sp}`)) as Page<Album>
 }
 
-export async function createAlbum(input: { name: string; send_mode: AlbumSendMode; send_config_json?: string }) {
+export async function createAlbum(input: AlbumWrite) {
   return adminFetch('/v1/admin/albums', {
     method: 'POST',
     body: JSON.stringify(albumWritePayload(input)),
   })
 }
 
-export async function updateAlbum(id: number, input: { name: string; send_mode: AlbumSendMode; send_config_json?: string }) {
+export async function updateAlbum(id: number, input: AlbumWrite) {
   return adminFetch(`/v1/admin/albums/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(albumWritePayload(input)),
