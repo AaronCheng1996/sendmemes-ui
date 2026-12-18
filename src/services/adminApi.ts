@@ -10,6 +10,7 @@ import type {
   AlbumSendMode,
   AuditLog,
   DeliveryRule,
+  EventTypeSpec,
   Image,
   ImageText,
   ImageTextResetScope,
@@ -26,6 +27,8 @@ import type {
   SyncSettings,
   SystemStatus,
   TaskRun,
+  Webhook,
+  WebhookWrite,
 } from '../types/admin'
 
 const EMPTY_ALBUM_CONFIG = '{}'
@@ -493,6 +496,36 @@ export async function createAPIKey(name: string, scopes: string[]) {
 /** Disable a key at once. */
 export async function revokeAPIKey(id: number) {
   await adminFetch(`/v1/admin/api-keys/${id}`, { method: 'DELETE' })
+}
+
+/** Every webhook, and the event types one can subscribe to. */
+export async function listWebhooks() {
+  return (await adminFetch('/v1/admin/webhooks')) as { items: Webhook[]; event_types: EventTypeSpec[] }
+}
+
+/** Make a webhook. The answer carries its signing secret, the one time it is sent. */
+export async function createWebhook(input: WebhookWrite) {
+  return (await adminFetch('/v1/admin/webhooks', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })) as { webhook: Webhook; secret: string }
+}
+
+/** Change a webhook. With rotate_secret the answer carries the new secret. */
+export async function updateWebhook(id: number, input: WebhookWrite) {
+  return (await adminFetch(`/v1/admin/webhooks/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })) as { webhook: Webhook; secret?: string }
+}
+
+export async function deleteWebhook(id: number) {
+  await adminFetch(`/v1/admin/webhooks/${id}`, { method: 'DELETE' })
+}
+
+/** Send a signed ping now. It throws with the receiver's answer when that was not a 2xx. */
+export async function testWebhook(id: number) {
+  return (await adminFetch(`/v1/admin/webhooks/${id}/test`, { method: 'POST' })) as { status: number }
 }
 
 /** Post a test alert now. A 400 carries the reason it could not. */

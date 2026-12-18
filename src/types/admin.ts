@@ -489,6 +489,44 @@ export type AppMeta = {
   caption_contexts: CaptionContextSpec[]
   displays: DisplaySpec[]
   api_scopes: APIScopeSpec[]
+  event_types: EventTypeSpec[]
+}
+
+/** One kind of event the bot publishes, as GET /meta describes it. */
+export type EventTypeSpec = {
+  type: string
+  help: string
+  /** Whether it changes what the viewer shows (and is in its feed). */
+  viewer: boolean
+}
+
+/** An outbound webhook. Its signing secret is sent only when made or rotated. */
+export type Webhook = {
+  id: number
+  name: string
+  url: string
+  /** Empty means every event type. */
+  event_types: string[]
+  enabled: boolean
+  /** The id of the last event it was sent. */
+  cursor: number
+  /** Failed deliveries in a row; the queue waits while this is above zero. */
+  failures: number
+  next_attempt_at?: string
+  last_status?: number
+  last_error?: string
+  last_delivered_at?: string
+  created_at: string
+  updated_at: string
+}
+
+/** The fields a webhook write may carry; the ones left out keep their value. */
+export type WebhookWrite = {
+  name?: string
+  url?: string
+  event_types?: string[]
+  enabled?: boolean
+  rotate_secret?: boolean
 }
 
 /** One thing an API key may do, as GET /meta describes it. */

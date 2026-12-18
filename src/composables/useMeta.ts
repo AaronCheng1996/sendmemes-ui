@@ -90,6 +90,7 @@ const FALLBACK: AppMeta = {
   ],
   // A bot older than per-client keys has none; the panel says so.
   api_scopes: [],
+  event_types: [],
 }
 
 const meta = ref<AppMeta>(FALLBACK)

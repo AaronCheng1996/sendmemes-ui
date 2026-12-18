@@ -29,6 +29,7 @@ import PlaceholderHint from '../components/PlaceholderHint.vue'
 import RelTime from '../components/RelTime.vue'
 import StateBlock from '../components/StateBlock.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
+import WebhooksPanel from '../components/WebhooksPanel.vue'
 import type { AlertSettings, ImageTextResetScope, ImageTextStatus } from '../types/admin'
 import { formatInt, formatPercent, plural } from '../utils/format'
 import { isSnowflake } from '../utils/rules'
@@ -719,6 +720,8 @@ onBeforeUnmount(() => {
   </section>
 
   <ApiKeysPanel />
+
+  <WebhooksPanel />
 
   <section class="panel settingsSection">
     <h2 class="panelTitle">Message defaults</h2>
