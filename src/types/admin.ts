@@ -552,4 +552,23 @@ export type APIKey = {
 export type AppOptions = {
   /** Reactions that rate an album; empty means any reaction does. */
   rating_emojis?: string[]
+  /** The renderers the viewer sites' plugins register, offered by name in
+   *  the album editor. An album may still name any renderer id. */
+  viewer_displays?: DisplaySpec[]
+  /** A JSON Schema the album editor builds its attributes form from; null
+   *  in a patch clears it. */
+  album_attributes_schema?: AttributeSchema | null
+}
+
+/** The parts of a JSON Schema the attributes form reads; the rest is kept
+ *  but ignored. */
+export type AttributeSchema = {
+  type?: string | string[]
+  title?: string
+  description?: string
+  enum?: unknown[]
+  items?: AttributeSchema
+  properties?: Record<string, AttributeSchema>
+  required?: string[]
+  [other: string]: unknown
 }

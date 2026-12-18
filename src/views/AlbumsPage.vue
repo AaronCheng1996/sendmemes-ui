@@ -18,8 +18,10 @@ import { useAsyncTask } from '../composables/useAsyncTask'
 import { useToast } from '../composables/useToast'
 import { usePageSize } from '../composables/usePageSize'
 import { usePreviewSize } from '../composables/usePreviewSize'
+import { useOptions } from '../composables/useOptions'
 import AlbumBatchDialog from '../components/AlbumBatchDialog.vue'
 import BatchBar from '../components/BatchBar.vue'
+import AttributesForm from '../components/AttributesForm.vue'
 import DisplayPicker from '../components/DisplayPicker.vue'
 import MediaStrip from '../components/MediaStrip.vue'
 import Pagination from '../components/Pagination.vue'
@@ -114,6 +116,26 @@ const attributesError = computed(() => {
   return 'error' in parsed ? parsed.error : ''
 })
 
+// Settings → Viewer extensions may describe attributes with a JSON Schema;
+// the editor is then a form, with the JSON a click away.
+const options = useOptions()
+const attributesSchema = computed(() => {
+  const s = options.value.album_attributes_schema
+  return s && s.properties && Object.keys(s.properties).length ? s : null
+})
+const attributesAsJSON = ref(false)
+const attributesFormValid = ref(true)
+const attributesObject = computed<Record<string, unknown>>({
+  get: () => {
+    const parsed = parseAttributes(configEditAttributes.value)
+    return 'value' in parsed ? parsed.value : {}
+  },
+  set: (o) => {
+    configEditAttributes.value = formatAttributes(o)
+  },
+})
+const attributesInForm = computed(() => attributesSchema.value !== null && !attributesAsJSON.value && !attributesError.value)
+
 function isValidJSON(raw: string): boolean {
   const trimmed = raw.trim()
   if (!trimmed) return true
@@ -201,6 +223,8 @@ function openConfigEdit(a: Album) {
   configEditError.value = ''
   configEditDisplay.value = a.display ?? ''
   configEditAttributes.value = formatAttributes(a.attributes)
+  attributesAsJSON.value = false
+  attributesFormValid.value = true
 }
 
 async function onSaveConfig() {
@@ -212,6 +236,7 @@ async function onSaveConfig() {
   }
   const attrs = parseAttributes(configEditAttributes.value)
   if ('error' in attrs || !configEditDisplayValid.value) return
+  if (attributesInForm.value && !attributesFormValid.value) return
   await updateAlbum(album.id, {
     name: album.name,
     send_mode: album.send_mode,
@@ -514,8 +539,18 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
               <label for="album-display">Viewer display</label>
               <DisplayPicker id="album-display" v-model="configEditDisplay" v-model:valid="configEditDisplayValid" />
             </div>
-            <label class="modalField">
-              Attributes
+            <div v-if="attributesInForm && attributesSchema" class="modalField">
+              <div class="attrsHead">
+                <span>Attributes</span>
+                <button type="button" class="btnCompact btnGhost" @click="attributesAsJSON = true">Edit as JSON</button>
+              </div>
+              <AttributesForm v-model="attributesObject" v-model:valid="attributesFormValid" :schema="attributesSchema" />
+            </div>
+            <label v-else class="modalField">
+              <span class="attrsHead">
+                <span>Attributes</span>
+                <button v-if="attributesSchema && !attributesError" type="button" class="btnCompact btnGhost" @click.prevent="attributesAsJSON = false">Edit as form</button>
+              </span>
               <textarea v-model="configEditAttributes" rows="4" class="configTextarea" placeholder='{"my-plugin": {"key": "value"}}'></textarea>
               <span class="mutedInline">Free-form JSON for the viewer and its plugins, a top-level key per plugin. The bot only stores it.</span>
               <span v-if="attributesError" class="configError">{{ attributesError }}</span>
@@ -523,7 +558,14 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
           </template>
           <div class="modalActions">
             <button type="button" @click="configEditAlbum = null">Cancel</button>
-            <button type="button" class="btnPrimary" :disabled="busy || !!attributesError || !configEditDisplayValid" @click="runTask(onSaveConfig)">Save</button>
+            <button
+              type="button"
+              class="btnPrimary"
+              :disabled="busy || !!attributesError || !configEditDisplayValid || (attributesInForm && !attributesFormValid)"
+              @click="runTask(onSaveConfig)"
+            >
+              Save
+            </button>
           </div>
         </div>
       </div>
@@ -571,6 +613,13 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
   font-family: monospace;
   font-size: var(--fs-sm);
   resize: vertical;
+}
+
+.attrsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
 }
 
 .configError {

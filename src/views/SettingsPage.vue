@@ -4,6 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 
 import { useConfirm } from '../composables/useConfirm'
 import { useConnection } from '../composables/useConnection'
+import { setOptions } from '../composables/useOptions'
 import { useJobs } from '../composables/useJobs'
 import { useToast } from '../composables/useToast'
 import {
@@ -29,6 +30,7 @@ import PlaceholderHint from '../components/PlaceholderHint.vue'
 import RelTime from '../components/RelTime.vue'
 import StateBlock from '../components/StateBlock.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
+import ViewerExtensionsPanel from '../components/ViewerExtensionsPanel.vue'
 import WebhooksPanel from '../components/WebhooksPanel.vue'
 import type { AlertSettings, ImageTextResetScope, ImageTextStatus } from '../types/admin'
 import { formatInt, formatPercent, plural } from '../utils/format'
@@ -253,6 +255,7 @@ async function saveRatings() {
   ratingBusy.value = true
   try {
     const o = await patchOptions({ rating_emojis: parseEmojis(ratingEmojisText.value) })
+    setOptions(o)
     savedRatingEmojis.value = o.rating_emojis ?? []
     ratingEmojisText.value = savedRatingEmojis.value.join(' ')
     pushToast(savedRatingEmojis.value.length ? 'Only the listed reactions rate albums now' : 'Any reaction rates albums now', 'success')
@@ -722,6 +725,8 @@ onBeforeUnmount(() => {
   <ApiKeysPanel />
 
   <WebhooksPanel />
+
+  <ViewerExtensionsPanel />
 
   <section class="panel settingsSection">
     <h2 class="panelTitle">Message defaults</h2>

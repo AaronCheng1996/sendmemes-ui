@@ -7,6 +7,7 @@ import RelTime from './components/RelTime.vue'
 import ToastStack from './components/ToastStack.vue'
 import { useConnection } from './composables/useConnection'
 import { loadMeta } from './composables/useMeta'
+import { loadOptions } from './composables/useOptions'
 import { useJobs } from './composables/useJobs'
 import { useToast } from './composables/useToast'
 import { NAV, type NavEntry } from './router/nav'
@@ -15,11 +16,14 @@ const route = useRoute()
 const { normalizedBase, isAuthenticated } = useConnection()
 
 // The bot describes its send modes, triggers and placeholders once per
-// connection; every menu reads them from there.
+// connection; every menu reads them from there. Its runtime options too, for
+// the album editor.
 watch(
   [normalizedBase, isAuthenticated],
   ([, authed]) => {
-    if (authed) void loadMeta(true)
+    if (!authed) return
+    void loadMeta(true)
+    void loadOptions(true)
   },
   { immediate: true },
 )
