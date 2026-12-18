@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 
 import type { AlbumBatchChange, AlbumConfigPatch, AlbumSendMode } from '../types/admin'
-import { SEND_MODE_HELP, SEND_MODES } from '../utils/sendModes'
+import { sendModeHelp, sendModes } from '../utils/sendModes'
 import ModalDialog from './ModalDialog.vue'
 import SegmentedControl from './SegmentedControl.vue'
 
@@ -154,7 +154,7 @@ function apply() {
       <div class="batchControl">
         <select id="batch-send-mode" v-model="sendMode" class="selectCompact">
           <option value="">Keep each album’s own</option>
-          <option v-for="m in SEND_MODES" :key="m" :value="m">{{ m }} — {{ SEND_MODE_HELP[m] }}</option>
+          <option v-for="m in sendModes()" :key="m" :value="m">{{ m }} — {{ sendModeHelp(m) }}</option>
         </select>
       </div>
 

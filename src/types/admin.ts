@@ -429,3 +429,48 @@ export type Overview = {
   daily: { date: string; scheduled_sends: number; new_files: number; failed_runs: number }[]
   recent_events: SyncEvent[]
 }
+
+/** One send mode, as GET /meta describes it. */
+export type SendModeSpec = {
+  mode: AlbumSendMode
+  help: string
+  /** The mode posts only videos, so an album without one has nothing to post. */
+  needs_video: boolean
+  color: number
+}
+
+/** One trigger type, as GET /meta describes it. */
+export type TriggerSpec = {
+  type: TriggerType
+  label: string
+  help: string
+  fires_on_schedule: boolean
+  sync_event?: string
+  uses_send_mode: boolean
+  uses_history: boolean
+  uses_selection: boolean
+  needs_forum: boolean
+  /** The caption context its posts render with. */
+  tokens: string
+}
+
+export type SelectionSpec = { selection: RuleSelection; label: string; help: string }
+
+export type CaptionToken = { token: string; group: string; help: string; sample: string }
+
+export type CaptionContextSpec = { name: string; label: string; groups: string[] }
+
+/** What the bot build offers: the lists the dashboard's menus come from. */
+export type AppMeta = {
+  send_modes: SendModeSpec[]
+  triggers: TriggerSpec[]
+  selections: SelectionSpec[]
+  caption_tokens: CaptionToken[]
+  caption_contexts: CaptionContextSpec[]
+}
+
+/** Runtime options kept as one JSON document (GET/PATCH /options). */
+export type AppOptions = {
+  /** Reactions that rate an album; empty means any reaction does. */
+  rating_emojis?: string[]
+}

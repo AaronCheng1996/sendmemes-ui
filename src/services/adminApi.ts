@@ -1,6 +1,7 @@
 import { useConnection } from '../composables/useConnection'
 import type {
   AlertSettings,
+  AppOptions,
   Album,
   AlbumBatchChange,
   AlbumPathFilter,
@@ -449,6 +450,16 @@ export async function putAlertSettings(input: { enabled: boolean; channel_id: st
     method: 'PUT',
     body: JSON.stringify({ enabled: input.enabled, channel_id: input.channel_id.trim() }),
   })) as AlertSettings
+}
+
+/** Runtime options: settings kept as one JSON document on the bot. */
+export async function getOptions() {
+  return (await adminFetch('/v1/admin/options')) as AppOptions
+}
+
+/** Merge the given option fields; the ones left out keep their value. */
+export async function patchOptions(patch: Partial<AppOptions>) {
+  return (await adminFetch('/v1/admin/options', { method: 'PATCH', body: JSON.stringify(patch) })) as AppOptions
 }
 
 /** Post a test alert now. A 400 carries the reason it could not. */

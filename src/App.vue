@@ -6,12 +6,23 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import RelTime from './components/RelTime.vue'
 import ToastStack from './components/ToastStack.vue'
 import { useConnection } from './composables/useConnection'
+import { loadMeta } from './composables/useMeta'
 import { useJobs } from './composables/useJobs'
 import { useToast } from './composables/useToast'
 import { NAV, type NavEntry } from './router/nav'
 
 const route = useRoute()
-const { normalizedBase } = useConnection()
+const { normalizedBase, isAuthenticated } = useConnection()
+
+// The bot describes its send modes, triggers and placeholders once per
+// connection; every menu reads them from there.
+watch(
+  [normalizedBase, isAuthenticated],
+  ([, authed]) => {
+    if (authed) void loadMeta(true)
+  },
+  { immediate: true },
+)
 const { pushToast } = useToast()
 const { jobs, running, hasRunning, start: startJobs } = useJobs()
 

@@ -9,6 +9,8 @@ import { useToast } from '../composables/useToast'
 import {
   errorMessage,
   getAlertSettings,
+  getOptions,
+  patchOptions,
   getImageTextStatus,
   getIngestKeyStatus,
   getSyncSettings,
@@ -215,6 +217,50 @@ function storedChannel(a: AlertSettings) {
   return a.source === 'settings' ? a.channel_id : ''
 }
 
+// ---------------------------------------------------------------- ratings --
+
+const ratingState = ref<'loading' | 'ready' | 'error' | 'unsupported'>('loading')
+const ratingError = ref('')
+/** One emoji per line or separated by spaces, as typed. */
+const ratingEmojisText = ref('')
+const savedRatingEmojis = ref<string[]>([])
+const ratingBusy = ref(false)
+
+function parseEmojis(text: string): string[] {
+  return text.split(/[\s,]+/).map((e) => e.trim()).filter(Boolean)
+}
+
+async function loadRatings() {
+  try {
+    const o = await getOptions()
+    savedRatingEmojis.value = o.rating_emojis ?? []
+    ratingEmojisText.value = savedRatingEmojis.value.join(' ')
+    ratingState.value = 'ready'
+  } catch (e) {
+    if (isUnsupported(e)) ratingState.value = 'unsupported'
+    else {
+      ratingError.value = errorMessage(e)
+      ratingState.value = 'error'
+    }
+  }
+}
+
+const ratingDirty = computed(() => parseEmojis(ratingEmojisText.value).join(' ') !== savedRatingEmojis.value.join(' '))
+
+async function saveRatings() {
+  ratingBusy.value = true
+  try {
+    const o = await patchOptions({ rating_emojis: parseEmojis(ratingEmojisText.value) })
+    savedRatingEmojis.value = o.rating_emojis ?? []
+    ratingEmojisText.value = savedRatingEmojis.value.join(' ')
+    pushToast(savedRatingEmojis.value.length ? 'Only the listed reactions rate albums now' : 'Any reaction rates albums now', 'success')
+  } catch (e) {
+    pushToast(errorMessage(e), 'error')
+  } finally {
+    ratingBusy.value = false
+  }
+}
+
 async function loadAlerts() {
   try {
     const a = await getAlertSettings()
@@ -398,6 +444,7 @@ onMounted(() => {
   loadSync()
   loadIngestStatus()
   loadAlerts()
+  loadRatings()
   void loadImageText()
   imageTextTimer = setInterval(() => {
     if (!document.hidden && imageTextState.value === 'ready') void loadImageText()
@@ -602,6 +649,35 @@ onBeforeUnmount(() => {
         >
           Send test alert
         </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel settingsSection">
+    <div class="panelHeader">
+      <h2 class="panelTitle">Ratings</h2>
+      <p class="panelDesc">
+        A reaction on the bot's post of an album raises that album's rating, which a rule weighted by rating draws on.
+        List the reactions that count, or leave it empty for any reaction.
+      </p>
+    </div>
+
+    <StateBlock v-if="ratingState === 'loading'" kind="loading" compact message="Loading rating settings…" />
+    <StateBlock v-else-if="ratingState === 'unsupported'" kind="unsupported" compact title="Needs a newer bot">
+      This bot version counts every reaction and has no <code>/v1/admin/options</code> to change that.
+    </StateBlock>
+    <StateBlock v-else-if="ratingState === 'error'" kind="error" compact title="Could not load rating settings" :message="ratingError" @retry="loadRatings" />
+
+    <form v-else class="alertsForm" @submit.prevent="saveRatings">
+      <label class="settingsField">
+        <span>Reactions that count <span class="fieldOptional">(optional)</span></span>
+        <input v-model="ratingEmojisText" autocomplete="off" placeholder="Empty: any reaction counts" />
+        <span class="fieldHint">
+          Separate them with spaces. A custom emoji goes in by its name, or as <span class="mono">name:id</span>.
+        </span>
+      </label>
+      <div class="row">
+        <button type="submit" class="btnCompact btnPrimary" :disabled="ratingBusy || !ratingDirty">Save ratings</button>
       </div>
     </form>
   </section>

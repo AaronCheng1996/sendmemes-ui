@@ -38,11 +38,12 @@ import {
   isTimed,
   splitPaths,
   toDraft,
-  TRIGGERS,
+  triggers,
   type RuleDraft,
   type Tri,
 } from '../utils/rules'
-import { SEND_MODE_HELP, SEND_MODES } from '../utils/sendModes'
+import { needsVideo, sendModeHelp, sendModes } from '../utils/sendModes'
+import { useMeta } from '../composables/useMeta'
 import { formatWhen } from '../utils/time'
 
 const route = useRoute()
@@ -191,7 +192,9 @@ const scheduled = computed(() => draft.value.trigger_type === 'scheduled')
 const catalog = computed(() => draft.value.trigger_type === 'catalog')
 /** A catalog posts every album in scope, so Video — one clip, albums with a
  *  clip only — is not offered there; the bot refuses it too. */
-const postFormats = computed(() => (catalog.value ? SEND_MODES.filter((m) => m !== 'Video') : SEND_MODES))
+// A catalog posts every album in its scope, so a mode that needs a video
+// would leave the albums without one with nothing to post.
+const postFormats = computed(() => (catalog.value ? sendModes().filter((m) => !needsVideo(m)) : sendModes()))
 
 const errors = computed(() => {
   const d = draft.value
@@ -265,7 +268,7 @@ watch(
   () => draft.value.trigger_type,
   (t, prev) => {
     if (t === 'digest' && prev === 'scheduled' && draft.value.send_interval.trim() === '6h') draft.value.send_interval = '0 20 * * 0'
-    if (t === 'catalog' && draft.value.send_mode === 'Video') draft.value.send_mode = ''
+    if (t === 'catalog' && needsVideo(draft.value.send_mode)) draft.value.send_mode = ''
   },
 )
 
@@ -349,10 +352,10 @@ const formatOptions: { value: Tri; label: string }[] = [
   { value: 'off', label: 'Plain text' },
 ]
 
-const selectionOptions = [
-  { value: 'uniform' as const, label: 'Uniform', title: 'Every eligible album is equally likely' },
-  { value: 'rating' as const, label: 'Weighted by rating', title: 'Weight = 1 + rating; negative ratings count as 0' },
-]
+const meta = useMeta()
+const selectionOptions = computed(() =>
+  meta.value.selections.map((s) => ({ value: s.selection, label: s.label, title: s.help })),
+)
 
 type TextField = 'title' | 'body' | 'footer' | 'author'
 const fieldRefs: Partial<Record<TextField, HTMLInputElement | HTMLTextAreaElement | null>> = {}
@@ -535,7 +538,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <legend class="panelTitle">What triggers it</legend>
           <div class="triggerGrid">
             <label
-              v-for="t in TRIGGERS"
+              v-for="t in triggers()"
               :key="t.value"
               class="triggerCard"
               :class="{ checked: draft.trigger_type === t.value, disabled: t.value === 'digest' && legacyBot && draft.trigger_type !== 'digest' }"
@@ -665,7 +668,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           Post format
           <select v-model="draft.send_mode" name="send_mode" class="selectCompact sendModeSelect" :disabled="legacySendMode">
             <option value="">Each album’s own mode</option>
-            <option v-for="m in postFormats" :key="m" :value="m">{{ m }} — {{ SEND_MODE_HELP[m] }}</option>
+            <option v-for="m in postFormats" :key="m" :value="m">{{ m }} — {{ sendModeHelp(m) }}</option>
           </select>
           <span v-if="legacySendMode" class="fieldHint textDanger">This bot posts every album in its own mode — a per-rule format needs a newer version.</span>
           <span v-else-if="catalog" class="fieldHint">

@@ -10,7 +10,7 @@ import StateBlock from '../components/StateBlock.vue'
 import { errorMessage, getStats, isUnsupported } from '../services/adminApi'
 import type { Stats, StatsAlbumRow } from '../types/admin'
 import { formatBytes, formatInt, plural } from '../utils/format'
-import { SEND_MODE_HELP } from '../utils/sendModes'
+import { sendModeHelp } from '../utils/sendModes'
 import { localTimeZone } from '../utils/time'
 
 /** task_runs keeps this many days; older days of the run series read 0. */
@@ -284,7 +284,7 @@ function albumLink(row: StatsAlbumRow) {
         </div>
         <StateBlock v-if="!sendModes.length" kind="empty" compact message="No albums yet." />
         <ul v-else class="meterList">
-          <li v-for="m in sendModes" :key="m.mode" class="meterRow" :title="SEND_MODE_HELP[m.mode]">
+          <li v-for="m in sendModes" :key="m.mode" class="meterRow" :title="sendModeHelp(m.mode)">
             <span class="meterName">{{ m.mode }}</span>
             <span class="meterTrack" aria-hidden="true"><span class="meterFill" :style="{ width: `${m.share * 100}%` }"></span></span>
             <span class="meterValue"><strong>{{ formatInt(m.n) }}</strong> {{ m.n === 1 ? 'album' : 'albums' }}</span>

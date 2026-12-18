@@ -1,3 +1,4 @@
+import { useMeta } from '../composables/useMeta'
 import type { DeliveryRuleInput } from '../services/adminApi'
 import type { AlbumPathFilter, DeliveryRule, MessageStyle, RuleSelection, TriggerType } from '../types/admin'
 import type { RuleSendMode } from './sendModes'
@@ -33,21 +34,19 @@ export type RuleDraft = {
   album_paths: string
 }
 
-export const TRIGGERS: { value: TriggerType; label: string; description: string }[] = [
-  { value: 'scheduled', label: 'Scheduled', description: 'Posts an album from the library on a timer.' },
-  { value: 'digest', label: 'Digest', description: 'Posts a recap of what arrived since the last one.' },
-  { value: 'new_album', label: 'New album', description: 'Announces each album a sync discovers.' },
-  { value: 'new_files', label: 'New files', description: 'Posts the files a sync adds to an existing album.' },
-  { value: 'catalog', label: 'Album catalog', description: 'Keeps one forum post per album and adds its new files to it.' },
-]
-
-export function triggerLabel(t: string): string {
-  return TRIGGERS.find((x) => x.value === t)?.label ?? t
+/** Every trigger type the bot knows, as the rule editor offers them. */
+export function triggers(): { value: TriggerType; label: string; description: string }[] {
+  return useMeta().value.triggers.map((t) => ({ value: t.type, label: t.label, description: t.help }))
 }
 
-/** Scheduled and digest rules run on send_interval; the others fire from a sync. */
+export function triggerLabel(t: string): string {
+  return useMeta().value.triggers.find((x) => x.type === t)?.label ?? t
+}
+
+/** The rules that run on send_interval (scheduled, digest); the others fire
+ *  from a sync or a backfill. */
 export function isTimed(t: string): boolean {
-  return t === 'scheduled' || t === 'digest'
+  return useMeta().value.triggers.find((x) => x.type === t)?.fires_on_schedule ?? false
 }
 
 function triToApi(v: Tri): boolean | null {

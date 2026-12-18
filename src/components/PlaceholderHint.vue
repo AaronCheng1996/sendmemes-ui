@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import { useToast } from '../composables/useToast'
-import { placeholderGroups, PLACEHOLDER_HELP } from '../utils/placeholders'
+import { placeholderGroups, placeholderHelp } from '../utils/placeholders'
 
 /**
  * Lists the caption placeholders that actually expand in a given context.
@@ -50,7 +50,7 @@ async function pick(token: string) {
           :key="t"
           type="button"
           class="phToken"
-          :title="`${PLACEHOLDER_HELP[t] ?? ''}${PLACEHOLDER_HELP[t] ? ' — ' : ''}click to ${insertable ? 'insert' : 'copy'}`"
+          :title="`${placeholderHelp(t)}${placeholderHelp(t) ? ' — ' : ''}click to ${insertable ? 'insert' : 'copy'}`"
           @mousedown.prevent
           @click="pick(t)"
         >{{ t }}</button>
