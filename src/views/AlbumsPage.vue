@@ -21,6 +21,7 @@ import { usePreviewSize } from '../composables/usePreviewSize'
 import { useOptions } from '../composables/useOptions'
 import AlbumBatchDialog from '../components/AlbumBatchDialog.vue'
 import BatchBar from '../components/BatchBar.vue'
+import AlbumFilesList from '../components/AlbumFilesList.vue'
 import AttributesForm from '../components/AttributesForm.vue'
 import DisplayPicker from '../components/DisplayPicker.vue'
 import MediaStrip from '../components/MediaStrip.vue'
@@ -555,6 +556,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
               <span class="mutedInline">Free-form JSON for the viewer and its plugins, a top-level key per plugin. The bot only stores it.</span>
               <span v-if="attributesError" class="configError">{{ attributesError }}</span>
             </label>
+            <AlbumFilesList :key="configEditAlbum.id" :album-id="configEditAlbum.id" />
           </template>
           <div class="modalActions">
             <button type="button" @click="configEditAlbum = null">Cancel</button>

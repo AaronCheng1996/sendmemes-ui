@@ -25,6 +25,7 @@ import {
   triggerSyncNow,
 } from '../services/adminApi'
 import ApiKeysPanel from '../components/ApiKeysPanel.vue'
+import LibraryLayoutPanel from '../components/LibraryLayoutPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PlaceholderHint from '../components/PlaceholderHint.vue'
 import RelTime from '../components/RelTime.vue'
@@ -502,6 +503,8 @@ onBeforeUnmount(() => {
       <button type="button" class="btnCompact" :disabled="busy" @click="runSyncNow">Sync now</button>
     </div>
   </section>
+
+  <LibraryLayoutPanel />
 
   <section class="panel settingsSection">
     <div class="panelHeader">

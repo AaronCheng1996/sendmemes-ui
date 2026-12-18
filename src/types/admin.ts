@@ -558,6 +558,24 @@ export type AppOptions = {
   /** A JSON Schema the album editor builds its attributes form from; null
    *  in a patch clears it. */
   album_attributes_schema?: AttributeSchema | null
+  /** File name patterns a sync keeps with their album besides pictures and
+   *  videos. Unset means ["album.json"]; an empty list keeps none. */
+  sidecar_files?: string[]
+  /** Folders whose subfolders all belong to the folder's own album. */
+  album_merge_paths?: string[]
+}
+
+/** A sidecar file: one a sync keeps with its album besides pictures and
+ *  videos. */
+export type AlbumFile = {
+  name: string
+  size: number
+  updated_at: string
+  /** Whether its text is kept (UTF-8, at most 64 KiB). */
+  has_content: boolean
+  /** Why there is no content, or why an album.json was not applied. */
+  error?: string
+  content?: string
 }
 
 /** The parts of a JSON Schema the attributes form reads; the rest is kept

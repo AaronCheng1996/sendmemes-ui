@@ -6,6 +6,7 @@ import type {
   AppOptions,
   Album,
   AlbumBatchChange,
+  AlbumFile,
   AlbumPathFilter,
   AlbumSendMode,
   AuditLog,
@@ -341,6 +342,11 @@ export async function listSyncEvents(p: { offset?: number; limit?: number } = {}
  *  not the server-bound download links the Images table asks for. */
 export async function listAlbumMedia(albumId: number, limit = 6) {
   return (await adminFetch(`/v1/admin/albums/${albumId}/media?limit=${limit}`)) as Image[]
+}
+
+/** An album's sidecar files, content included. */
+export async function listAlbumFiles(albumId: number) {
+  return (await adminFetch(`/v1/admin/albums/${albumId}/files`)) as AlbumFile[]
 }
 
 /** The images one activity event was about, resolved from the names it recorded. */
