@@ -529,6 +529,41 @@ export type WebhookWrite = {
   rotate_secret?: boolean
 }
 
+/**
+ * A Discord command added from the dashboard: the bot posts each call to its
+ * URL and posts back what the service answers. Its signing secret is sent
+ * only when made or rotated.
+ */
+export type CustomCommand = {
+  id: number
+  name: string
+  description: string
+  url: string
+  /** The description of its one text argument; empty when it takes none. */
+  input: string
+  input_required: boolean
+  /** Only members with Manage Channels may run it. */
+  manage: boolean
+  enabled: boolean
+  last_status?: number
+  last_error?: string
+  last_called_at?: string
+  created_at: string
+  updated_at: string
+}
+
+/** The fields a custom command write may carry; the ones left out keep their value. */
+export type CustomCommandWrite = {
+  name?: string
+  description?: string
+  url?: string
+  input?: string
+  input_required?: boolean
+  manage?: boolean
+  enabled?: boolean
+  rotate_secret?: boolean
+}
+
 /** One thing an API key may do, as GET /meta describes it. */
 export type APIScopeSpec = {
   scope: string

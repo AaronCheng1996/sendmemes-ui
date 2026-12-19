@@ -11,6 +11,8 @@ import type {
   AlbumPathFilter,
   AlbumSendMode,
   AuditLog,
+  CustomCommand,
+  CustomCommandWrite,
   DeliveryRule,
   EventTypeSpec,
   Image,
@@ -546,6 +548,39 @@ export async function deleteWebhook(id: number) {
 /** Send a signed ping now. It throws with the receiver's answer when that was not a 2xx. */
 export async function testWebhook(id: number) {
   return (await adminFetch(`/v1/admin/webhooks/${id}/test`, { method: 'POST' })) as { status: number }
+}
+
+/** Every custom Discord command, and how many may be added. */
+export async function listCustomCommands() {
+  return (await adminFetch('/v1/admin/custom-commands')) as { items: CustomCommand[]; max: number }
+}
+
+/** Add a command. The answer carries its signing secret, the one time it is sent. */
+export async function createCustomCommand(input: CustomCommandWrite) {
+  return (await adminFetch('/v1/admin/custom-commands', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })) as { command: CustomCommand; secret: string }
+}
+
+/** Change a command. With rotate_secret the answer carries the new secret. */
+export async function updateCustomCommand(id: number, input: CustomCommandWrite) {
+  return (await adminFetch(`/v1/admin/custom-commands/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })) as { command: CustomCommand; secret?: string }
+}
+
+export async function deleteCustomCommand(id: number) {
+  await adminFetch(`/v1/admin/custom-commands/${id}`, { method: 'DELETE' })
+}
+
+/** Call a command now, as the dashboard. It throws with the service's error when the call failed. */
+export async function testCustomCommand(id: number) {
+  return (await adminFetch(`/v1/admin/custom-commands/${id}/test`, { method: 'POST' })) as {
+    status: number
+    content: string
+  }
 }
 
 /** Post a test alert now. A 400 carries the reason it could not. */
