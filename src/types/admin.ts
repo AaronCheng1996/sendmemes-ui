@@ -565,6 +565,16 @@ export type AppOptions = {
   album_merge_paths?: string[]
 }
 
+/** How far the annotation workers of one kind have got. */
+export type AnnotationKindStatus = {
+  kind: string
+  done: number
+  failed: number
+  /** Failed as often as the bot offers a file. */
+  given_up: number
+  updated_at?: string
+}
+
 /** A sidecar file: one a sync keeps with its album besides pictures and
  *  videos. */
 export type AlbumFile = {

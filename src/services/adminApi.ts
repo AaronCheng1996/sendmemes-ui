@@ -7,6 +7,7 @@ import type {
   Album,
   AlbumBatchChange,
   AlbumFile,
+  AnnotationKindStatus,
   AlbumPathFilter,
   AlbumSendMode,
   AuditLog,
@@ -342,6 +343,19 @@ export async function listSyncEvents(p: { offset?: number; limit?: number } = {}
  *  not the server-bound download links the Images table asks for. */
 export async function listAlbumMedia(albumId: number, limit = 6) {
   return (await adminFetch(`/v1/admin/albums/${albumId}/media?limit=${limit}`)) as Image[]
+}
+
+/** Each annotation kind's progress. */
+export async function listAnnotationKinds() {
+  return (await adminFetch('/v1/admin/annotations')) as { items: AnnotationKindStatus[]; max_attempts: number }
+}
+
+/** Have a kind's workers go over its failed files again, or every file. */
+export async function resetAnnotations(kind: string, scope: 'failed' | 'all') {
+  return (await adminFetch(`/v1/admin/annotations/${encodeURIComponent(kind)}/reset`, {
+    method: 'POST',
+    body: JSON.stringify({ scope }),
+  })) as { reset: number }
 }
 
 /** An album's sidecar files, content included. */

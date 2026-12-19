@@ -24,6 +24,7 @@ import {
   sendTestAlert,
   triggerSyncNow,
 } from '../services/adminApi'
+import AnnotationsPanel from '../components/AnnotationsPanel.vue'
 import ApiKeysPanel from '../components/ApiKeysPanel.vue'
 import LibraryLayoutPanel from '../components/LibraryLayoutPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -726,6 +727,8 @@ onBeforeUnmount(() => {
   </section>
 
   <ApiKeysPanel />
+
+  <AnnotationsPanel />
 
   <WebhooksPanel />
 
