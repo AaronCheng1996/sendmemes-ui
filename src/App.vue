@@ -6,11 +6,12 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import RelTime from './components/RelTime.vue'
 import ToastStack from './components/ToastStack.vue'
 import { useConnection } from './composables/useConnection'
+import { loadExtPages, useExtPages } from './composables/useExtPages'
 import { loadMeta } from './composables/useMeta'
 import { loadOptions } from './composables/useOptions'
 import { useJobs } from './composables/useJobs'
 import { useToast } from './composables/useToast'
-import { NAV, type NavEntry } from './router/nav'
+import { type NavEntry, withExtPages } from './router/nav'
 
 const route = useRoute()
 const { normalizedBase, isAuthenticated } = useConnection()
@@ -24,6 +25,7 @@ watch(
     if (!authed) return
     void loadMeta(true)
     void loadOptions(true)
+    void loadExtPages(true)
   },
   { immediate: true },
 )
@@ -34,13 +36,16 @@ const isLogin = computed(() => route.path === '/login')
 
 // ------------------------------------------------------------------ nav --
 
+const { pages: extPages } = useExtPages()
+const nav = computed(() => withExtPages(extPages.value))
+
 function isActive(entry: NavEntry): boolean {
   const paths = entry.children?.map((c) => c.to) ?? [entry.to]
   return paths.some((p) => (p === '/' ? route.path === '/' : route.path === p || route.path.startsWith(`${p}/`)))
 }
 
 /** The group the current page belongs to, whose siblings the sub-nav lists. */
-const activeGroup = computed(() => NAV.find((e) => e.children && isActive(e)))
+const activeGroup = computed(() => nav.value.find((e) => e.children && isActive(e)))
 
 watch(
   () => route.meta.title,
@@ -159,7 +164,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
         </RouterLink>
 
         <nav class="mainNav" aria-label="Main">
-          <template v-for="entry in NAV" :key="entry.to">
+          <template v-for="entry in nav" :key="entry.to">
             <div v-if="entry.children" class="navGroup">
               <RouterLink :to="entry.to" class="navItem" :class="{ active: isActive(entry) }" :aria-current="isActive(entry) ? 'page' : undefined">
                 <svg class="navIcon" viewBox="0 0 20 20" aria-hidden="true" v-html="entry.icon"></svg>

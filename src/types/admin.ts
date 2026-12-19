@@ -635,3 +635,10 @@ export type AttributeSchema = {
   required?: string[]
   [other: string]: unknown
 }
+
+/** A page of another service the bot serves at `path` (EXT_PAGES). */
+export type ExtPage = {
+  name: string
+  title: string
+  path: string
+}

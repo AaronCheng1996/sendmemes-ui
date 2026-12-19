@@ -15,6 +15,7 @@ import type {
   CustomCommandWrite,
   DeliveryRule,
   EventTypeSpec,
+  ExtPage,
   Image,
   ImageText,
   ImageTextResetScope,
@@ -636,3 +637,14 @@ export const IMAGE_TEXT_MAX_BYTES = 20000
 
 /** How many times the reader tries a failing picture before giving up on it. */
 export const IMAGE_TEXT_MAX_ATTEMPTS = 3
+
+/** The pages of other services the bot shows in the dashboard (EXT_PAGES). */
+export async function listExtPages() {
+  return (await adminFetch('/v1/admin/ext')) as { pages: ExtPage[] }
+}
+
+/** A one-minute address that opens an external page: the frame cannot send
+ *  the admin key, so the bot trades this ticket for a cookie of its own. */
+export async function extPageTicket(name: string) {
+  return (await adminFetch(`/v1/admin/ext/${encodeURIComponent(name)}/ticket`, { method: 'POST' })) as { url: string; expires_in: number }
+}

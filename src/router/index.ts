@@ -33,6 +33,8 @@ const router = createRouter({
     { path: '/logs', component: () => import('../views/LogsPage.vue'), meta: { title: 'Runs' } },
     { path: '/audit', component: () => import('../views/AuditPage.vue'), meta: { title: 'Audit log' } },
     { path: '/settings', component: () => import('../views/SettingsPage.vue'), meta: { title: 'Settings' } },
+    // A page of another service, framed; it sets the tab title itself.
+    { path: '/ext/:name', component: () => import('../views/ExtPage.vue'), meta: { title: 'Page' } },
     // The pages were called System log and Connection until v1.9; keep the old
     // paths working so a bookmark does not land on a blank router miss.
     { path: '/system-log', redirect: '/logs' },

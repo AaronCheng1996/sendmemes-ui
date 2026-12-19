@@ -53,3 +53,20 @@ export const NAV: NavEntry[] = [
     icon: `<circle cx="10" cy="10" r="2.6" ${stroke} /><path d="M10 2.4v2M10 15.6v2M17.6 10h-2M4.4 10h-2M15.4 4.6l-1.4 1.4M6 14l-1.4 1.4M15.4 15.4L14 14M6 6L4.6 4.6" ${stroke} />`,
   },
 ]
+
+const EXT_ICON = `<path d="M3 4h14v12H3z" ${stroke} /><path d="M3 7.5h14" ${stroke} /><circle cx="5.4" cy="5.8" r="0.7" /><circle cx="7.6" cy="5.8" r="0.7" />`
+
+/**
+ * The navigation with the bot's external pages (EXT_PAGES) before Settings:
+ * one page as an entry of its own, several as a group.
+ */
+export function withExtPages(pages: { name: string; title: string }[]): NavEntry[] {
+  if (pages.length === 0) return NAV
+  const to = (name: string) => `/ext/${encodeURIComponent(name)}`
+  const entry: NavEntry =
+    pages.length === 1
+      ? { to: to(pages[0].name), label: pages[0].title, icon: EXT_ICON }
+      : { to: to(pages[0].name), label: 'Pages', icon: EXT_ICON, children: pages.map((p) => ({ to: to(p.name), label: p.title })) }
+  const at = NAV.findIndex((e) => e.to === '/settings')
+  return [...NAV.slice(0, at), entry, ...NAV.slice(at)]
+}
