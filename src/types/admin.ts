@@ -149,7 +149,7 @@ export type MessageStyle = {
 /** album_created and files_added report discovered content and can be delivered
  *  to Discord; the rest report what a sync took away (or renamed) and are only
  *  ever shown in the activity log. */
-export type SyncEventType = 'album_created' | 'files_added' | 'album_renamed' | 'album_missing' | 'files_removed'
+export type SyncEventType = 'album_created' | 'files_added' | 'album_renamed' | 'album_missing' | 'files_removed' | 'files_replaced'
 
 export type SyncEvent = {
   id: number
