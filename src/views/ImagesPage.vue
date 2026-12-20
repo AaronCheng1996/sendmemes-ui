@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { Image } from '../types/admin'
+import type { ExtPage, Image } from '../types/admin'
 import { createImage, deleteImage, errorMessage, listImages, resetImageTextFor, updateImage } from '../services/adminApi'
 import { useAsyncTask } from '../composables/useAsyncTask'
 import { useToast } from '../composables/useToast'
@@ -13,6 +13,7 @@ import ImageTextEditor from '../components/ImageTextEditor.vue'
 import Pagination from '../components/Pagination.vue'
 import ThumbPreview from '../components/ThumbPreview.vue'
 import { useConfirm } from '../composables/useConfirm'
+import { loadAlbumPages, pagesForAlbum } from '../composables/useExtPages'
 import { formatAbsolute } from '../utils/time'
 
 const route = useRoute()
@@ -100,6 +101,18 @@ function syncAlbumScopeFromRoute() {
 syncAlbumScopeFromRoute()
 
 watch(() => route.query.album_id, syncAlbumScopeFromRoute)
+
+// An album an external page views (a cg/2 work, say) holds more than the
+// files listed here; the scope badge offers that page.
+const scopedPages = computed<ExtPage[]>(() => {
+  const id = Number(apiAlbumId.value)
+  return scopedFromRoute.value && Number.isInteger(id) && id > 0 ? pagesForAlbum(id) : []
+})
+watch(scopedFromRoute, (on) => on && void loadAlbumPages(), { immediate: true })
+
+function openScopedIn(p: ExtPage) {
+  router.push({ path: `/ext/${encodeURIComponent(p.name)}`, query: { album: apiAlbumId.value } })
+}
 
 function clearAlbumScope() {
   apiAlbumIdInput.value = ''
@@ -273,6 +286,12 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, apiAlbumId, inc
         Scoped to album #{{ apiAlbumId }}
         <button type="button" class="btnCompact scopeBadgeClear" @click="clearAlbumScope">Clear ×</button>
       </span>
+      <template v-if="scopedPages.length">
+        <span class="muted">These are only the album's plain files.</span>
+        <button v-for="p in scopedPages" :key="p.name" type="button" class="btnCompact btnPrimary" @click="openScopedIn(p)">
+          Open in {{ p.title }}
+        </button>
+      </template>
     </div>
     <p class="muted tableHint">
       Album ID limits rows to one album; filter and sort apply to <strong>all matching rows</strong> before pagination.

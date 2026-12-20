@@ -644,7 +644,17 @@ export async function listExtPages() {
 }
 
 /** A one-minute address that opens an external page: the frame cannot send
- *  the admin key, so the bot trades this ticket for a cookie of its own. */
-export async function extPageTicket(name: string) {
-  return (await adminFetch(`/v1/admin/ext/${encodeURIComponent(name)}/ticket`, { method: 'POST' })) as { url: string; expires_in: number }
+ *  the admin key, so the bot trades this ticket for a cookie of its own.
+ *  `path`, relative to the page, is where it opens (an album, say). */
+export async function extPageTicket(name: string, path = '') {
+  return (await adminFetch(`/v1/admin/ext/${encodeURIComponent(name)}/ticket`, {
+    method: 'POST',
+    body: path ? JSON.stringify({ path }) : undefined,
+  })) as { url: string; expires_in: number }
+}
+
+/** Which external pages view which albums: album id → page names, for the
+ *  albums any page views. */
+export async function listExtAlbumPages() {
+  return (await adminFetch('/v1/admin/ext/albums')) as { albums: Record<string, string[]> }
 }

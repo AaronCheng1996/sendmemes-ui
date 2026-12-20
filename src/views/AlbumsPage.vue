@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { Album, AlbumBatchChange, AlbumSendMode, Image } from '../types/admin'
+import type { Album, AlbumBatchChange, AlbumSendMode, ExtPage, Image } from '../types/admin'
 import {
   createAlbum,
   deleteAlbum,
@@ -19,6 +19,7 @@ import { useToast } from '../composables/useToast'
 import { usePageSize } from '../composables/usePageSize'
 import { usePreviewSize } from '../composables/usePreviewSize'
 import { useOptions } from '../composables/useOptions'
+import { loadAlbumPages, pagesForAlbum } from '../composables/useExtPages'
 import AlbumBatchDialog from '../components/AlbumBatchDialog.vue'
 import BatchBar from '../components/BatchBar.vue'
 import AlbumFilesList from '../components/AlbumFilesList.vue'
@@ -183,6 +184,8 @@ async function refresh() {
   total.value = page.total
   offset.value = page.offset
   limit.value = page.limit
+  // Which of them open in an external page (a cg/2 work in its tool, say).
+  void loadAlbumPages()
 }
 
 async function onCreate() {
@@ -327,6 +330,11 @@ function viewImages(albumId: number) {
   router.push({ path: '/images', query: { album_id: String(albumId) } })
 }
 
+/** Opens an album in a page that views it, in the dashboard's frame. */
+function openInPage(p: ExtPage, albumId: number) {
+  router.push({ path: `/ext/${encodeURIComponent(p.name)}`, query: { album: String(albumId) } })
+}
+
 function startEdit(a: Album) {
   editingAlbumId.value = a.id
   editingAlbumName.value = a.name
@@ -457,6 +465,16 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
                 <button type="button" class="btnCompact" @click="editingAlbumId = null">Cancel</button>
               </template>
               <template v-else>
+                <button
+                  v-for="p in pagesForAlbum(a.id)"
+                  :key="p.name"
+                  type="button"
+                  class="btnCompact btnPrimary"
+                  :title="`Open this album in ${p.title}, which shows what its files hold`"
+                  @click="openInPage(p, a.id)"
+                >
+                  {{ p.title }}
+                </button>
                 <button type="button" class="btnCompact" @click="viewImages(a.id)">View images</button>
                 <button type="button" class="btnCompact" @click="startEdit(a)">Edit</button>
                 <button type="button" class="btnCompact" title="Send config (batch size, cover, order, caption, NSFW), viewer display and attributes" @click="openConfigEdit(a)">Config</button>

@@ -641,4 +641,10 @@ export type ExtPage = {
   name: string
   title: string
   path: string
+  /** Set for a page that views albums: the sidecar file patterns (globs,
+   *  case ignored) that make an album one of its. */
+  albums?: string[]
+  /** Where in the page one album is shown, relative to the page, with {id}
+   *  for its id. Set together with albums. */
+  album_path?: string
 }

@@ -5,13 +5,16 @@ import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import StateBlock from '../components/StateBlock.vue'
 import { useConnection } from '../composables/useConnection'
-import { useExtPages } from '../composables/useExtPages'
-import { errorMessage, extPageTicket, isUnsupported } from '../services/adminApi'
+import { albumPathIn, useExtPages } from '../composables/useExtPages'
+import { errorMessage, extPageTicket, isUnsupported, listAlbums } from '../services/adminApi'
 
 /**
  * A page of another service (EXT_PAGES), served through the bot and shown in
  * a frame. The frame cannot send the admin key, so each opening asks the bot
  * for a short ticket, which the bot trades for a cookie of that page's own.
+ *
+ * With ?album=<id>, a page that views albums opens at that album, as the
+ * Albums page's button for it does.
  */
 const route = useRoute()
 const { normalizedBase } = useConnection()
@@ -21,13 +24,38 @@ const name = computed(() => String(route.params.name ?? ''))
 const page = computed(() => pages.value.find((p) => p.name === name.value))
 const title = computed(() => page.value?.title ?? name.value)
 
+const albumId = computed(() => {
+  const q = route.query.album
+  return typeof q === 'string' && /^[1-9]\d*$/.test(q) ? Number(q) : null
+})
+/** Where in the page the frame opens: an album's place, or the page's start. */
+const where = computed(() => (page.value?.albums?.length && albumId.value !== null ? albumPathIn(page.value, albumId.value) : ''))
+
+// The album's name, for the header; the page opens without it.
+const albumName = ref('')
+watch(
+  albumId,
+  async (id) => {
+    albumName.value = ''
+    if (id === null) return
+    try {
+      const found = await listAlbums({ limit: 1, filterField: 'id', filterQ: String(id), includeMissing: true })
+      if (albumId.value === id) albumName.value = found.items.find((a) => a.id === id)?.name ?? ''
+    } catch {
+      // The header says "Album #id" instead.
+    }
+  },
+  { immediate: true },
+)
+const albumLabel = computed(() => (albumId.value === null ? '' : albumName.value || `Album #${albumId.value}`))
+
 type State = 'loading' | 'ready' | 'error' | 'unsupported' | 'missing'
 const state = ref<State>('loading')
 const error = ref('')
 const src = ref('')
 
 async function ticketUrl(): Promise<string> {
-  const t = await extPageTicket(name.value)
+  const t = await extPageTicket(name.value, where.value)
   return `${normalizedBase.value}${t.url}`
 }
 
@@ -76,8 +104,8 @@ function fit() {
   height.value = Math.max(window.innerHeight - top - gap, window.innerHeight / 2)
 }
 
-watch([name, loaded], () => void open(), { immediate: true })
-watch(title, (t) => (document.title = `${t} · SendMemes`), { immediate: true })
+watch([name, loaded, where], () => void open(), { immediate: true })
+watch([title, albumLabel], ([t, a]) => (document.title = `${a ? `${a} · ` : ''}${t} · SendMemes`), { immediate: true })
 
 onMounted(() => window.addEventListener('resize', fit))
 onBeforeUnmount(() => window.removeEventListener('resize', fit))
@@ -85,7 +113,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', fit))
 
 <template>
   <section class="extPage">
-    <PageHeader :title="title">
+    <PageHeader
+      :title="title"
+      :description="where ? albumLabel : undefined"
+      :back="where ? { to: '/albums', label: 'Albums' } : undefined"
+    >
       <template #actions>
         <button type="button" class="btnCompact" :disabled="state === 'loading'" @click="open">Reload</button>
         <button type="button" class="btnCompact" :disabled="state === 'missing' || state === 'unsupported'" @click="openTab">Open in a tab</button>
