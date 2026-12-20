@@ -135,7 +135,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', fit))
     />
 
     <div v-show="state === 'ready'" ref="frameWrap" class="extFrameWrap" :style="{ height: `${height}px` }">
-      <iframe v-if="src" :key="src" :src="src" :title="title" class="extFrame" referrerpolicy="no-referrer"></iframe>
+      <iframe v-if="src" :key="src" :src="src" :title="title" class="extFrame" referrerpolicy="no-referrer" allow="fullscreen"></iframe>
     </div>
   </section>
 </template>
