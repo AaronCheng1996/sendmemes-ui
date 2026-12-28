@@ -26,6 +26,7 @@ import {
 } from '../services/adminApi'
 import AnnotationsPanel from '../components/AnnotationsPanel.vue'
 import ApiKeysPanel from '../components/ApiKeysPanel.vue'
+import AutoTagsPanel from '../components/AutoTagsPanel.vue'
 import CustomCommandsPanel from '../components/CustomCommandsPanel.vue'
 import LibraryLayoutPanel from '../components/LibraryLayoutPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -507,6 +508,8 @@ onBeforeUnmount(() => {
   </section>
 
   <LibraryLayoutPanel />
+
+  <AutoTagsPanel />
 
   <section class="panel settingsSection">
     <div class="panelHeader">

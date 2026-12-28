@@ -31,6 +31,7 @@ import type {
   SyncEvent,
   SyncSettings,
   SystemStatus,
+  TagCount,
   TaskRun,
   Webhook,
   WebhookWrite,
@@ -46,6 +47,8 @@ export type AlbumWrite = {
   send_config_json?: string
   display?: string
   attributes?: Record<string, unknown>
+  /** Replaces the album's own tags; left out keeps them. */
+  tags?: string[]
 }
 
 function albumWritePayload(input: AlbumWrite) {
@@ -53,6 +56,7 @@ function albumWritePayload(input: AlbumWrite) {
   const out: Record<string, unknown> = { name: input.name, send_mode: input.send_mode, send_config_json: sendConfigJSON }
   if (input.display !== undefined) out.display = input.display
   if (input.attributes !== undefined) out.attributes = input.attributes
+  if (input.tags !== undefined) out.tags = input.tags
   return out
 }
 
@@ -71,6 +75,8 @@ export type AlbumListParams = {
   filterQ?: string
   /** Include albums whose source folder disappeared (hidden by default). */
   includeMissing?: boolean
+  /** Only albums carrying every one of these tags. */
+  tags?: string[]
 }
 
 export type ImageListParams = {
@@ -161,8 +167,20 @@ export async function listAlbums(p: AlbumListParams = {}) {
   sp.set('offset', String(p.offset ?? 0))
   sp.set('limit', String(p.limit ?? 50))
   if (p.includeMissing) sp.set('include_missing', '1')
+  if (p.tags?.length) sp.set('tags', p.tags.join(','))
   appendListQS(sp, p)
   return (await adminFetch(`/v1/admin/albums?${sp}`)) as Page<Album>
+}
+
+/** Every tag albums carry, the most used first. A bot that predates tags
+ *  answers 404 for "tags" as an album id; that reads as no tags. */
+export async function listAlbumTags(includeMissing = false): Promise<TagCount[]> {
+  try {
+    const res = (await adminFetch(`/v1/admin/albums/tags${includeMissing ? '?include_missing=1' : ''}`)) as { items?: TagCount[] }
+    return res.items ?? []
+  } catch {
+    return []
+  }
 }
 
 export async function createAlbum(input: AlbumWrite) {

@@ -7,6 +7,7 @@ import { sendModeHelp, sendModes } from '../utils/sendModes'
 import DisplayPicker from './DisplayPicker.vue'
 import ModalDialog from './ModalDialog.vue'
 import SegmentedControl from './SegmentedControl.vue'
+import TagInput from './TagInput.vue'
 
 /**
  * Edit many albums at once. Every field starts at "Keep", so the change sent is
@@ -17,6 +18,8 @@ const props = defineProps<{
   /** The selected albums, for the title and the list of names. */
   albums: { id: number; name: string }[]
   busy?: boolean
+  /** Tags offered while typing: the ones the library uses. */
+  tagSuggestions?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +47,8 @@ const displayValue = ref('')
 const displayValid = ref(true)
 const attributes = ref<'keep' | 'merge'>('keep')
 const attributesValue = ref('')
+const addTags = ref<string[]>([])
+const removeTags = ref<string[]>([])
 
 function reset() {
   sendMode.value = ''
@@ -61,6 +66,8 @@ function reset() {
   displayValue.value = ''
   attributes.value = 'keep'
   attributesValue.value = ''
+  addTags.value = []
+  removeTags.value = []
 }
 
 // Every opening starts from "change nothing".
@@ -133,6 +140,8 @@ const change = computed<AlbumBatchChange>(() => {
   if (display.value === 'set') out.display = displayValue.value
   const attrs = parsedAttributes.value
   if (attrs && 'value' in attrs && Object.keys(attrs.value).length) out.attributes = attrs.value
+  if (addTags.value.length) out.add_tags = [...addTags.value]
+  if (removeTags.value.length) out.remove_tags = [...removeTags.value]
   return out
 })
 
@@ -151,6 +160,8 @@ const summary = computed(() => {
   if (cfg.include_cover !== undefined) parts.push(cfg.include_cover === null ? 'cover → default' : cfg.include_cover ? 'cover included' : 'cover left out')
   if (c.display !== undefined) parts.push(`viewer display → ${displayLabel(c.display)}`)
   if (c.attributes) parts.push(`attributes: ${Object.keys(c.attributes).join(', ')}`)
+  if (c.add_tags) parts.push(`add tags ${c.add_tags.join(', ')}`)
+  if (c.remove_tags) parts.push(`remove tags ${c.remove_tags.join(', ')}`)
   return parts
 })
 
@@ -217,6 +228,17 @@ function apply() {
         <SegmentedControl v-model="caption" :options="textOptions" label="Caption" />
         <textarea v-if="caption === 'set'" v-model="captionValue" rows="2" aria-label="Caption" placeholder="{album} · {shown} of {album_total}"></textarea>
         <span class="fieldHint">The message body. It overrides the delivery rule’s caption; placeholders work as in the rule editor.</span>
+      </div>
+
+      <span class="batchLabel">Add tags</span>
+      <div class="batchControl">
+        <TagInput v-model="addTags" :suggestions="tagSuggestions" label="Tags to add" />
+      </div>
+
+      <span class="batchLabel">Remove tags</span>
+      <div class="batchControl">
+        <TagInput v-model="removeTags" :suggestions="tagSuggestions" label="Tags to remove" />
+        <span class="fieldHint">Each album’s own tags only. Tags a sync gives an album come from its folder and come back with the next sync.</span>
       </div>
     </div>
 

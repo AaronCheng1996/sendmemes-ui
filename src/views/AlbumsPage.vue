@@ -2,12 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { Album, AlbumBatchChange, AlbumSendMode, ExtPage, Image } from '../types/admin'
+import type { Album, AlbumBatchChange, AlbumSendMode, ExtPage, Image, TagCount } from '../types/admin'
 import {
   createAlbum,
   deleteAlbum,
   errorMessage,
   listAlbumMedia,
+  listAlbumTags,
   listAlbums,
   sendAlbumTest,
   updateAlbum,
@@ -27,6 +28,7 @@ import AttributesForm from '../components/AttributesForm.vue'
 import DisplayPicker from '../components/DisplayPicker.vue'
 import MediaStrip from '../components/MediaStrip.vue'
 import Pagination from '../components/Pagination.vue'
+import TagInput from '../components/TagInput.vue'
 import ThumbPreview from '../components/ThumbPreview.vue'
 import { formatAbsolute, formatRelative } from '../utils/time'
 import { displayLabel, formatAttributes, parseAttributes } from '../utils/displays'
@@ -77,7 +79,7 @@ async function toggleExpand(a: Album) {
   }
 }
 
-type AlbumFilterField = 'all' | 'id' | 'name' | 'positive_rating' | 'cover'
+type AlbumFilterField = 'all' | 'id' | 'name' | 'tags' | 'positive_rating' | 'cover'
 const filterFieldInput = ref<AlbumFilterField>('all')
 const filterTextInput = ref('')
 const filterField = ref<AlbumFilterField>('all')
@@ -86,6 +88,40 @@ const filterText = ref('')
 // Albums whose source folder vanished are soft-deleted, not dropped, so they
 // stay out of the way until someone asks to see them.
 const includeMissing = ref(false)
+
+// Tags: every one the library uses, and the ones the list is narrowed to (an
+// album must carry all of them). A bot that predates tags lists none, which
+// hides the bar.
+const libraryTags = ref<TagCount[]>([])
+const tagFilter = ref<string[]>([])
+const tagNames = computed(() => libraryTags.value.map((t) => t.tag))
+const TAG_BAR_LIMIT = 30
+const showAllTags = ref(false)
+const shownTags = computed(() => {
+  const all = libraryTags.value
+  if (showAllTags.value || all.length <= TAG_BAR_LIMIT) return all
+  // The tags filtered on stay in view even when they are rarely used.
+  const top = all.slice(0, TAG_BAR_LIMIT)
+  const extra = all.slice(TAG_BAR_LIMIT).filter((t) => tagFiltered(t.tag))
+  return [...top, ...extra]
+})
+
+function tagFiltered(tag: string): boolean {
+  const l = tag.toLowerCase()
+  return tagFilter.value.some((t) => t.toLowerCase() === l)
+}
+
+function toggleTagFilter(tag: string) {
+  const l = tag.toLowerCase()
+  tagFilter.value = tagFiltered(tag) ? tagFilter.value.filter((t) => t.toLowerCase() !== l) : [...tagFilter.value, tag]
+  offset.value = 0
+}
+
+/** The tags a sync gave the album that it does not also carry as its own. */
+function autoOnly(a: Album): string[] {
+  const own = new Set((a.tags ?? []).map((t) => t.toLowerCase()))
+  return (a.auto_tags ?? []).filter((t) => !own.has(t.toLowerCase()))
+}
 
 // Deep links from Stats and the audit log: ?q=<album name>, ?sort=rating,
 // ?missing=1.
@@ -96,6 +132,7 @@ if (typeof query.q === 'string' && query.q.trim()) {
 }
 if (query.sort === 'rating') sortKey.value = 'positive_rating'
 if (query.missing === '1') includeMissing.value = true
+if (typeof query.tag === 'string' && query.tag.trim()) tagFilter.value = [query.tag.trim()]
 
 const newAlbumName = ref('')
 const newAlbumSendMode = ref<AlbumSendMode>('Random')
@@ -113,6 +150,7 @@ const configEditError = ref('')
 const configEditDisplay = ref('')
 const configEditDisplayValid = ref(true)
 const configEditAttributes = ref('')
+const configEditTags = ref<string[]>([])
 const attributesError = computed(() => {
   const parsed = parseAttributes(configEditAttributes.value)
   return 'error' in parsed ? parsed.error : ''
@@ -171,15 +209,20 @@ function sortLabel(key: AlbumSortKey) {
 }
 
 async function refresh() {
-  const page = await listAlbums({
-    offset: offset.value,
-    limit: limit.value,
-    sortBy: sortKey.value,
-    sortOrder: sortDir.value,
-    filterField: filterField.value,
-    filterQ: filterText.value,
-    includeMissing: includeMissing.value,
-  })
+  const [page, tags] = await Promise.all([
+    listAlbums({
+      offset: offset.value,
+      limit: limit.value,
+      sortBy: sortKey.value,
+      sortOrder: sortDir.value,
+      filterField: filterField.value,
+      filterQ: filterText.value,
+      includeMissing: includeMissing.value,
+      tags: tagFilter.value,
+    }),
+    listAlbumTags(includeMissing.value),
+  ])
+  libraryTags.value = tags
   albums.value = page.items
   total.value = page.total
   offset.value = page.offset
@@ -227,6 +270,7 @@ function openConfigEdit(a: Album) {
   configEditError.value = ''
   configEditDisplay.value = a.display ?? ''
   configEditAttributes.value = formatAttributes(a.attributes)
+  configEditTags.value = [...(a.tags ?? [])]
   attributesAsJSON.value = false
   attributesFormValid.value = true
 }
@@ -248,6 +292,7 @@ async function onSaveConfig() {
     // A bot that predates these sends neither, and its albums are left
     // without them rather than given values it would reject.
     ...(album.display !== undefined ? { display: configEditDisplay.value, attributes: attrs.value } : {}),
+    ...(album.tags !== undefined ? { tags: configEditTags.value } : {}),
   })
   pushToast('Album settings updated', 'success')
   configEditAlbum.value = null
@@ -342,7 +387,7 @@ function startEdit(a: Album) {
   editingAlbumSendConfigJSON.value = a.send_config_json ?? ''
 }
 
-watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing], () => {
+watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing, tagFilter], () => {
   runTask(refresh)
 }, { immediate: true })
 </script>
@@ -356,6 +401,7 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
           <option value="all">All fields</option>
           <option value="id">ID</option>
           <option value="name">Name</option>
+          <option value="tags">Tags</option>
           <option value="positive_rating">Rating</option>
           <option value="cover">Cover (yes/no)</option>
         </select>
@@ -372,10 +418,31 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
       </div>
     </div>
     <div class="progressBar" :class="{ progressBarActive: busy }" role="progressbar" aria-label="Working" :aria-busy="busy"></div>
+    <div v-if="libraryTags.length || tagFilter.length" class="tagBar" role="group" aria-label="Filter by tag">
+      <span class="tagBarLabel">Tags</span>
+      <span class="chips">
+        <button
+          v-for="t in shownTags"
+          :key="t.tag"
+          type="button"
+          class="chip"
+          :class="{ selected: tagFiltered(t.tag) }"
+          :aria-pressed="tagFiltered(t.tag)"
+          :title="`${t.albums} album${t.albums === 1 ? '' : 's'}: ${t.manual} by hand, ${t.auto} from a sync`"
+          @click="toggleTagFilter(t.tag)"
+        >
+          {{ t.tag }} · {{ t.albums }}
+        </button>
+        <button v-if="libraryTags.length > TAG_BAR_LIMIT" type="button" class="chip" @click="showAllTags = !showAllTags">
+          {{ showAllTags ? 'Fewer' : `All ${libraryTags.length}` }}
+        </button>
+        <button v-if="tagFilter.length" type="button" class="chip" @click="tagFilter = []; offset = 0">Clear</button>
+      </span>
+    </div>
     <p class="muted tableHint">
       Filter and sort apply to <strong>all rows</strong> in the database; this table shows one page of results.
       Albums whose source folder disappeared are hidden unless <strong>Show missing</strong> is on.
-      Tick albums, on any page, to change their send settings together.
+      Tick albums, on any page, to change their send settings or tags together. Picking several tags shows the albums carrying all of them.
     </p>
 
     <Pagination
@@ -445,6 +512,26 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
                 class="missingBadge"
                 :title="`Source folder not found since ${formatAbsolute(a.missing_since)} — its files are retired with it, and both come back if the folder reappears`"
               >missing</span>
+              <span v-if="a.tags?.length || autoOnly(a).length" class="rowTags">
+                <button
+                  v-for="t in a.tags ?? []"
+                  :key="`own-${t}`"
+                  type="button"
+                  class="rowTag"
+                  :class="{ rowTagOn: tagFiltered(t) }"
+                  :title="`Show the albums tagged ${t}`"
+                  @click="toggleTagFilter(t)"
+                >{{ t }}</button>
+                <button
+                  v-for="t in autoOnly(a)"
+                  :key="`auto-${t}`"
+                  type="button"
+                  class="rowTag rowTagAuto"
+                  :class="{ rowTagOn: tagFiltered(t) }"
+                  :title="`Given by a sync. Show the albums tagged ${t}`"
+                  @click="toggleTagFilter(t)"
+                >{{ t }}</button>
+              </span>
             </template>
           </td>
           <td class="countCell" data-label="Count">{{ a.media_count ?? 0 }}</td>
@@ -513,7 +600,14 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
       @update:limit="(v: number) => (limit = v)"
     />
 
-    <AlbumBatchDialog :open="batchOpen" :albums="selectedList" :busy="batchSaving" @close="batchOpen = false" @apply="onBatchApply" />
+    <AlbumBatchDialog
+      :open="batchOpen"
+      :albums="selectedList"
+      :busy="batchSaving"
+      :tag-suggestions="tagNames"
+      @close="batchOpen = false"
+      @apply="onBatchApply"
+    />
 
     <Teleport to="body">
       <div v-if="createOpen" class="modalBackdrop" @click.self="createOpen = false">
@@ -553,6 +647,20 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
             <span class="mutedInline">{{ SEND_CONFIG_HINT }}</span>
             <span v-if="configEditError" class="configError">{{ configEditError }}</span>
           </label>
+          <div v-if="configEditAlbum.tags !== undefined" class="modalField">
+            <span>Tags</span>
+            <TagInput
+              v-model="configEditTags"
+              :suggestions="tagNames"
+              :locked="autoOnly(configEditAlbum)"
+              locked-title="Given by a sync, from the album's album.json or the automatic tag rules in Settings → Library layout"
+              label="Album tags"
+            />
+            <span class="mutedInline">
+              Enter or a comma adds a tag. Delivery rules, album catalogs and the viewer can filter on them.
+              <template v-if="autoOnly(configEditAlbum).length"> Dashed tags come from a sync and are set where they come from.</template>
+            </span>
+          </div>
           <template v-if="configEditAlbum.display !== undefined">
             <div class="modalField">
               <label for="album-display">Viewer display</label>
@@ -645,6 +753,50 @@ watch([offset, limit, sortKey, sortDir, filterField, filterText, includeMissing]
 .configError {
   color: var(--danger-text);
   font-size: var(--fs-xs);
+}
+
+.tagBar {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0;
+}
+
+.tagBarLabel {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.rowTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-top: var(--sp-1);
+}
+
+.rowTag {
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.rowTagAuto {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.rowTagOn {
+  border-color: var(--accent-border);
+  border-style: solid;
+  color: var(--accent-text);
 }
 
 .displayTag {

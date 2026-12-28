@@ -23,6 +23,11 @@ export type Album = {
   /** Free-form settings for the viewer and its plugins, a top-level key per
    *  plugin by convention. The bot stores them and never reads them. */
   attributes?: Record<string, unknown>
+  /** Tags set by hand here. Absent from a bot that predates tags. */
+  tags?: string[]
+  /** Tags a sync gives the album from its folder: its album.json's "tags"
+   *  and the Settings → Library layout rules. Read-only here. */
+  auto_tags?: string[]
   positive_rating?: number
   preview_url?: string
   /** Set when a sync no longer finds the album's source folder. Such albums are
@@ -68,11 +73,25 @@ export type TriggerType = 'new_album' | 'new_files' | 'scheduled' | 'digest' | '
  *  1 + max(rating, 0). Absent on older bots, which always draw uniformly. */
 export type RuleSelection = 'uniform' | 'rating'
 
-/** Narrows a rule to part of the library by folder path. Absent, or mode 'all',
- *  covers every album. A path matches the folder itself and everything under it. */
+/** Narrows a rule to part of the library by folder path and by tag. Absent,
+ *  or both modes 'all', covers every album. A path matches the folder itself
+ *  and everything under it; a tag matches an album's own and automatic tags,
+ *  case ignored. An album must pass both halves. */
 export type AlbumPathFilter = {
   mode?: 'all' | 'include' | 'exclude'
   paths?: string[]
+  /** 'include' keeps the albums carrying any of tags, 'exclude' those
+   *  carrying none. A bot that predates tags drops these on save. */
+  tag_mode?: 'all' | 'include' | 'exclude'
+  tags?: string[]
+}
+
+/** One tag with how many albums carry it, by hand and from a sync. */
+export type TagCount = {
+  tag: string
+  albums: number
+  manual: number
+  auto: number
 }
 
 /** The send-config fields a batch edit can set. A key left out keeps each
@@ -96,6 +115,10 @@ export type AlbumBatchChange = {
   display?: string
   /** Merged one top-level key at a time; a key set to null is removed. */
   attributes?: Record<string, unknown>
+  /** Given to every album's own tags; remove_tags taken from each. A tag in
+   *  both is removed. */
+  add_tags?: string[]
+  remove_tags?: string[]
 }
 
 export type DeliveryRule = {
@@ -598,6 +621,27 @@ export type AppOptions = {
   sidecar_files?: string[]
   /** Folders whose subfolders all belong to the folder's own album. */
   album_merge_paths?: string[]
+  /** How a sync tags albums by itself, besides an album.json's "tags".
+   *  null in a patch clears it. */
+  auto_tags?: AutoTagOptions | null
+}
+
+/** A sync's automatic tags. */
+export type AutoTagOptions = {
+  /** Give every album the names of the folders it sits in, the library
+   *  root's included and its own folder left out. */
+  folder_names?: boolean
+  rules?: AutoTagRule[]
+}
+
+/** Gives tag to every album meeting all of its conditions (at least one). */
+export type AutoTagRule = {
+  tag: string
+  /** The album's folder is this path or sits below it. */
+  path?: string
+  /** The album has a sidecar file matching this name pattern. Only files
+   *  the sidecar_files option keeps are seen. */
+  file?: string
 }
 
 /** How far the annotation workers of one kind have got. */

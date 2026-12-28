@@ -8,6 +8,7 @@ import PlaceholderHint from '../components/PlaceholderHint.vue'
 import RelTime from '../components/RelTime.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
 import StateBlock from '../components/StateBlock.vue'
+import TagInput from '../components/TagInput.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 import { useConfirm } from '../composables/useConfirm'
 import { useJobs } from '../composables/useJobs'
@@ -23,10 +24,11 @@ import {
   getSyncSettings,
   isUnsupported,
   listAlbums,
+  listAlbumTags,
   testRule,
   updateRule,
 } from '../services/adminApi'
-import type { DeliveryRule, MessageStyle, NextRuns, RulePreview, TriggerType } from '../types/admin'
+import type { DeliveryRule, MessageStyle, NextRuns, RulePreview, TagCount, TriggerType } from '../types/admin'
 import { formatInt, formatPercent, plural } from '../utils/format'
 import { expand, sampleValues } from '../utils/placeholders'
 import {
@@ -73,6 +75,8 @@ const dirty = computed(() => JSON.stringify(draft.value) !== snapshot.value)
 const defaults = ref<MessageStyle>({})
 /** Folder paths that hold albums, offered as one-click scope suggestions. */
 const folders = ref<{ path: string; albums: number }[]>([])
+/** The tags albums carry, offered the same way. */
+const libraryTags = ref<TagCount[]>([])
 
 /** Set when the bot predates this release: no digest, no weighted draw, no
  *  live preview. Detected from the endpoints, so nothing has to be configured. */
@@ -101,6 +105,7 @@ async function load() {
       sourceId ? getRule(sourceId) : Promise.resolve(null),
       loadDefaults(),
       loadFolders(),
+      loadTags(),
     ])
     if (rule) {
       draft.value = toDraft(rule)
@@ -156,6 +161,10 @@ async function loadFolders() {
   } catch {
     folders.value = []
   }
+}
+
+async function loadTags() {
+  libraryTags.value = await listAlbumTags()
 }
 
 onMounted(load)
@@ -335,6 +344,21 @@ const scopeOptions = [
 ]
 
 const currentPaths = computed(() => new Set(splitPaths(draft.value.album_paths).map((p) => p.toLowerCase())))
+
+const tagScopeOptions = [
+  { value: 'all' as const, label: 'Any tags' },
+  { value: 'include' as const, label: 'Tagged with' },
+  { value: 'exclude' as const, label: 'Not tagged with' },
+]
+
+const currentTags = computed(() => new Set(draft.value.album_tags.map((t) => t.toLowerCase())))
+const tagNames = computed(() => libraryTags.value.map((t) => t.tag))
+
+function toggleTag(tag: string) {
+  const l = tag.toLowerCase()
+  const tags = draft.value.album_tags
+  draft.value.album_tags = tags.some((t) => t.toLowerCase() === l) ? tags.filter((t) => t.toLowerCase() !== l) : [...tags, tag]
+}
 
 function togglePath(path: string) {
   const paths = splitPaths(draft.value.album_paths)
@@ -715,6 +739,37 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 @click="togglePath(f.path)"
               >
                 {{ f.path.split('/').slice(1).join('/') || f.path }} · {{ f.albums }}
+              </button>
+            </span>
+          </div>
+        </template>
+        <div class="field">
+          Tags
+          <SegmentedControl v-model="draft.tag_filter_mode" :options="tagScopeOptions" label="Tag scope" />
+          <span class="fieldHint">
+            An album's own tags and the ones a sync gives it both count. An album must pass the folder scope and the tag scope.
+          </span>
+        </div>
+        <template v-if="draft.tag_filter_mode !== 'all'">
+          <div class="field">
+            {{ draft.tag_filter_mode === 'include' ? 'Albums carrying any of' : 'Albums carrying none of' }}
+            <TagInput v-model="draft.album_tags" :suggestions="tagNames" label="Tags of the scope" />
+            <span v-if="!draft.album_tags.length" class="fieldHint">With no tags the rule covers albums of any tag.</span>
+          </div>
+          <div v-if="libraryTags.length" class="field">
+            Tags in the library
+            <span class="chips">
+              <button
+                v-for="t in libraryTags.slice(0, 40)"
+                :key="t.tag"
+                type="button"
+                class="chip"
+                :class="{ selected: currentTags.has(t.tag.toLowerCase()) }"
+                :aria-pressed="currentTags.has(t.tag.toLowerCase())"
+                :title="plural(t.albums, 'album')"
+                @click="toggleTag(t.tag)"
+              >
+                {{ t.tag }} · {{ t.albums }}
               </button>
             </span>
           </div>

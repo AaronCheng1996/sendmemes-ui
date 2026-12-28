@@ -32,6 +32,8 @@ export type RuleDraft = {
   album_filter_mode: FilterMode
   /** One path per line in the form; split on save. */
   album_paths: string
+  tag_filter_mode: FilterMode
+  album_tags: string[]
 }
 
 /** Every trigger type the bot knows, as the rule editor offers them. */
@@ -68,12 +70,20 @@ export function splitPaths(raw: string): string[] {
     .filter(Boolean)
 }
 
-/** Builds the album scope payload. A mode with no paths is sent as "all": a
- *  half-filled form should widen the rule, never silence it. */
+/** Builds the album scope payload. A mode with no paths (or no tags) is sent
+ *  as "all": a half-filled form should widen the rule, never silence it. The
+ *  tag half is left out when it narrows nothing, so a bot that predates tags
+ *  sees the payload it always did. */
 export function draftToFilter(d: RuleDraft): AlbumPathFilter {
   const paths = splitPaths(d.album_paths)
-  if (d.album_filter_mode === 'all' || paths.length === 0) return { mode: 'all' }
-  return { mode: d.album_filter_mode, paths }
+  const out: AlbumPathFilter =
+    d.album_filter_mode === 'all' || paths.length === 0 ? { mode: 'all' } : { mode: d.album_filter_mode, paths }
+  const tags = d.album_tags.map((t) => t.trim()).filter(Boolean)
+  if (d.tag_filter_mode !== 'all' && tags.length) {
+    out.tag_mode = d.tag_filter_mode
+    out.tags = tags
+  }
+  return out
 }
 
 /** Builds the style payload; empty fields keep inheriting. */
@@ -115,6 +125,8 @@ export function blankDraft(): RuleDraft {
     show_timestamp: 'inherit',
     album_filter_mode: 'all',
     album_paths: '',
+    tag_filter_mode: 'all',
+    album_tags: [],
   }
 }
 
@@ -141,6 +153,8 @@ export function toDraft(r: DeliveryRule): RuleDraft {
     show_timestamp: triFromApi(r.message_style?.show_timestamp),
     album_filter_mode: r.album_filter?.mode ?? 'all',
     album_paths: (r.album_filter?.paths ?? []).join('\n'),
+    tag_filter_mode: r.album_filter?.tag_mode ?? 'all',
+    album_tags: [...(r.album_filter?.tags ?? [])],
   }
 }
 
@@ -183,8 +197,13 @@ export function ruleToInput(r: DeliveryRule): DeliveryRuleInput {
 export function filterLabel(f?: AlbumPathFilter): string {
   const mode = f?.mode ?? 'all'
   const paths = f?.paths ?? []
-  if (mode === 'all' || paths.length === 0) return 'All albums'
-  return `${mode === 'include' ? 'Only' : 'All except'} ${paths.join(', ')}`
+  const parts: string[] = []
+  if (mode !== 'all' && paths.length) parts.push(`${mode === 'include' ? 'Only' : 'All except'} ${paths.join(', ')}`)
+  const tagMode = f?.tag_mode ?? 'all'
+  const tags = f?.tags ?? []
+  if (tagMode !== 'all' && tags.length) parts.push(`${tagMode === 'include' ? 'tagged' : 'not tagged'} ${tags.join(', ')}`)
+  if (!parts.length) return 'All albums'
+  return parts.join('; ')
 }
 
 /** A Discord snowflake: digits only, 15–21 of them. */
